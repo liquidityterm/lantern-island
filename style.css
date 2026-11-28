@@ -48,3 +48,9 @@
 #flash{position:fixed;inset:0;pointer-events:none;z-index:3;opacity:0;background:radial-gradient(ellipse at center,#fff2c455 0%,#ffe2a022 45%,transparent 75%)}
 #flash.on{animation:flash .6s ease-out}
 @keyframes flash{0%{opacity:0}15%{opacity:1}100%{opacity:0}}
+
+/* ── Стелс: состояние сторожа ── */
+#stealth{position:absolute;left:50%;top:max(132px,calc(env(safe-area-inset-top) + 126px));transform:translateX(-50%);z-index:1;pointer-events:none;padding:5px 13px;border-radius:30px;font-weight:700;font-size:13px;background:#1a1712d9;border:1px solid #e9c77a80;color:#ffe3a3;text-shadow:0 1px 3px #000}
+#stealth[data-mode=chase]{background:#5a1c14e6;border-color:#ff8a6a;color:#fff0e8;animation:chase-pulse .6s ease-in-out infinite}
+#stealth[data-mode=hidden]{background:#2b2a17d9;border-color:#c9b46a;color:#f3e7b0}
+@keyframes chase-pulse{50%{transform:translateX(-50%) scale(1.06)}}
