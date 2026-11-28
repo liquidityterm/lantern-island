@@ -5,7 +5,9 @@ import {fieldbook} from './fieldbook.js';
 import {challengePanel} from './challenges.js';
 import {northernStops,northPuzzle} from './north.js';
 import * as T from './vendor/three.module.min.js';
-import {createWorld,character,setAt,height,coast} from './world.js';
+import {createWorld,character,setAt,height,coast,pathDistance} from './world.js';
+import {createFx} from './fx.js';
+import {createBubbles} from './bubbles.js';
 import {story,tasks} from './story.js';
 import {makeAudio} from './audio.js';
 import {recorded} from './voices.js';
@@ -30,6 +32,10 @@ const searchSpots=searchSites.map(site=>({at:V(site.x,site.z),site}));
 let found=new Set(),waypoint=null;
 let world,player,mara,guard,state='cover',step=0,time=0,prev=0,quiet=false,dialogKey='',orbFlight=null,stun=0,guardTarget=0,lock=0,power=false;
 let toastUntil=0,coverTime=0,lastDraw=-Infinity,nextFoot=0,nextGull=4;
+let fx,bubbles,jumpY=0,jumpV=0,jumpQueued=0,navHidden=false,guardSaw=false,maraNear=false,nextCall=0,nextTwinkle=0;
+// Реплика в окне разговора показывается по фразам: beats — части текста, typed — сколько букв уже видно.
+let beats=[],beat=0,typed=0,talking=false,tailShown=false,puzzleShown=false;
+const maraLines=['','Архив на западе. Ищи там журнал!','У ретранслятора сторож. Крадись!','Маяк на севере. Слушай голоса!','Лодки дома. Спасибо, Рен!','Сигнальная станция на востоке.','Подходи, карта прилива у меня!','Подходи, есть новости!','Колокола на западном мысе.','Шахматный замок на востоке.','Код? Спроси меня про лодки.','Север ждёт. Пойдём?'];
 const audio=makeAudio(recorded);
 let cameraMode=0,yaw=.16,yawTarget=yaw,zoom=1,zoomTarget=1;
 let tilt=0,tiltTarget=0;
@@ -38,7 +44,7 @@ const drags=new Map();
 let snapCamera=true;
 const path=[V(13.8,5.8),V(17.4,3.3),V(16.2,-2.6),V(10.4,-.9)];
 const follow=new T.Vector3(), target=new T.Vector3(), forward=new T.Vector3(), facing=V(0,-1), cameraPosition=new T.Vector3();
-const usedButtons=[$('sneak'),$('orb'),$('use')];
+const usedButtons=[$('sneak'),$('jump'),$('orb'),$('use')];
 const saveKey='lantern-island-chapter1-v1';
 let ending='';
 const towerScenes=['tower','towerEcho','towerProof','towerChoice'];
@@ -66,17 +72,33 @@ function savedGame(){
 }
 function setGoal(n){
  waypoint=null;
- step=n;$('casebook').hidden=n===0;$('chapter-label').textContent=n>=12?'ГЛАВА V · СЕВЕРНЫЙ БЕРЕГ':n>=8?'ГЛАВА IV · ТРИ СИГНАЛА':n>=6?'ГЛАВА III · ПРОХОД ЧЕРЕЗ РИФ':n===5?'ГЛАВА II · СИГНАЛЬНАЯ СТАНЦИЯ':'ГЛАВА I · ГОЛОС ПОД ВОДОЙ';$('objective').textContent=n<4?'Исчезновение Иво':'Остров последнего света';$('detail').textContent=n===0?'Кто зовёт с рифа?':n===17?'Переправа открыта.':'Сверяй свидетельства в журнале улик.';
+ step=n;$('casebook').hidden=n===0;$('chapter-label').textContent=n>=12?'ГЛАВА V · СЕВЕРНЫЙ БЕРЕГ':n>=8?'ГЛАВА IV · ТРИ СИГНАЛА':n>=6?'ГЛАВА III · ПРОХОД ЧЕРЕЗ РИФ':n===5?'ГЛАВА II · СИГНАЛЬНАЯ СТАНЦИЯ':'ГЛАВА I · ГОЛОС ПОД ВОДОЙ';$('objective').textContent=tasks[n]?.[0]??'Остров последнего света';$('detail').textContent=tasks[n]?.[1]??'';navHidden=false;
 }
 function tell(text){
  $('toast').textContent=text;toastUntil=time+2.6;
+}
+function think(text){
+ if(bubbles&&player)bubbles.say(player,text);else tell(text);
+}
+function flash(color=''){
+ const el=$('flash');el.className='';void el.offsetWidth;el.className='on '+color;
+}
+function celebrate(){
+ audio.fx('solve');flash();
+ const p=player.root.position;fx.burst(p.x,p.y+1.2,p.z,0xffe08a,40,4);
+}
+function surface(x,z){
+ if(z>21&&Math.abs(x+8)<1.5)return 'wood';
+ if(coast(x,z)>.88)return 'sand';
+ if(pathDistance(x,z)<1.15)return 'stone';
+ return 'grass';
 }
 function releaseStick(){
  joy.x=joy.y=0;joy.pointer=null;$('stick').firstElementChild.style.transform='';
 }
 function clearInput(){keys.clear();drags.clear();releaseStick();}
 function resume(){
- audio.stopVoice();state='play';dialogKey='';$('overlay').hidden=true;$('dialog').hidden=true;$('cover').hidden=true;
+ audio.stopVoice();state='play';dialogKey='';talking=false;$('dialog').classList.remove('talk');$('overlay').hidden=true;$('dialog').hidden=true;$('cover').hidden=true;
  $('hud').hidden=false;$('touch').hidden=false;$('keyboard').hidden=false;clearInput();
 }
 function restart(saved=null){
@@ -85,7 +107,7 @@ function restart(saved=null){
  setAt(player,-8.2,20.1);player.root.rotation.y=Math.PI;facing.set(0,0,-1);
  setAt(mara,-6.4,15);mara.root.rotation.y=.18;
  setAt(guard,path[0].x,path[0].z);guard.root.rotation.y=-1;
- quiet=false;orbFlight=null;guardTarget=0;stun=0;lock=0;ending=saved?.ending??'';power=ending==='light';
+ quiet=false;orbFlight=null;guardTarget=0;stun=0;lock=0;jumpY=jumpV=jumpQueued=0;guardSaw=maraNear=false;bubbles?.clear();ending=saved?.ending??'';power=ending==='light';
  world.orb.visible=false;$('sneak').setAttribute('aria-pressed','false');$('toast').textContent='';
  if(saved?.step===2)setAt(player,-11.6,1.7);
  if(saved?.step===3)setAt(player,12.9,3.7);
@@ -125,14 +147,18 @@ function show(key){
  const card=story[key];state='dialog';dialogKey=key;clearInput();
  $('overlay').hidden=false;$('cover').hidden=true;$('dialog').hidden=false;
  $('touch').hidden=true;$('keyboard').hidden=true;
- $('speaker').textContent=card.speaker;$('dialog-title').textContent=card.title;$('line').textContent=card.text;
+ $('speaker').textContent=card.speaker;$('dialog-title').textContent=card.title;
+ // Разговоры идут короткими фразами в полосе внизу; головоломки и журнал остаются в большом окне.
+ talking=!card.puzzle&&!['casebook','archiveSeal','pause'].includes(key);
+ $('dialog').classList.toggle('talk',talking);
+ beats=talking?beatsOf(card.text):[card.text];beat=0;typed=talking?0:Infinity;tailShown=false;
  const buttons=card.choices.map(([label,action])=>{
   const btn=document.createElement('button');btn.textContent=label;btn.onclick=()=>choose(action);return btn;
  });
  $('choices').replaceChildren(...buttons);
  const puzzle=$('puzzle');puzzle.replaceChildren();puzzle.hidden=!card.puzzle;
- const readingGate=['tune','guideBoats','boatRetry'].includes(key);
- puzzle.hidden=!card.puzzle&&!readingGate&&key!=='archiveSeal'&&key!=='casebook'&&!towerScenes.includes(key);
+ puzzle.hidden=!card.puzzle&&key!=='archiveSeal'&&key!=='casebook'&&!towerScenes.includes(key);
+ puzzleShown=!puzzle.hidden;
  if(key==='casebook'||towerScenes.includes(key)){
   evidenceNotebook(puzzle,step);
   if(key==='casebook'){
@@ -144,7 +170,7 @@ function show(key){
    }
   }
  }else if(key==='archiveSeal'){
-  if(found.size===searchSites.length)archiveLock(puzzle,()=>show('archive'),searchSites.map(site=>site.text));
+  if(found.size===searchSites.length)archiveLock(puzzle,()=>{celebrate();show('archive');},searchSites.map(site=>site.text));
   else{
    evidenceNotebook(puzzle,step);
    appendSearchNotes(puzzle.firstElementChild,found);
@@ -152,54 +178,97 @@ function show(key){
  }else if(card.puzzle){
   const panel=['lamps','chess','riddles'].includes(card.puzzle)?challengePanel:
    ['jugs','signals','lift'].includes(card.puzzle)?northPuzzle:puzzlePanel;
-  const book=fieldbook(card.puzzle,puzzle,()=>choose(card.complete));
+  // Записи из полевой книжки остаются свёрнутой подсказкой; после решения сразу идём дальше.
+  fieldbook(card.puzzle,puzzle,()=>{});
   const controls=document.createElement('div');
-  puzzle.append(controls);
-  panel(card.puzzle,controls,()=>{
-   controls.hidden=true;book.review();
-  });
- }else if(readingGate){
-  const radio=key==='tune';
-  const book=fieldbook(radio?'tune':'guideBoats',puzzle,()=>choose(radio?'relay':'voice'));
-  $('choices').replaceChildren();
-  const back=document.createElement('button');back.textContent='Отойти';back.onclick=resume;
-  $('choices').append(back);
-  book.review();
+  puzzle.prepend(controls);
+  panel(card.puzzle,controls,()=>{celebrate();choose(card.complete);});
  }
  $('replay').hidden=!audio.canSpeak(key);
  audio.speak(key,card.text);
- if(!coarse&&!readingGate)buttons[0]?.focus({preventScroll:true});
+ renderBeat();
+}
+// Делит текст на фразы по 1–2 предложения, чтобы читать их по одной.
+function beatsOf(text){
+ const parts=text.match(/[^.!?…]+(?:[.!?…]+[»"]?|$)\s*/g)??[text];
+ const out=[];let current='';
+ for(const part of parts){
+  if(current&&(current+part).length>115){
+   // если фраза оборвалась внутри цитаты, закрываем кавычки и открываем их в следующей части
+   const open=(current.match(/«/g)?.length??0)>(current.match(/»/g)?.length??0);
+   out.push(current.trim()+(open?'»':''));current=open?'«':'';
+  }
+  current+=part;
+ }
+ if(current.trim())out.push(current.trim());
+ return out.length?out:[text];
+}
+function renderBeat(){
+ const last=beat>=beats.length-1,text=beats[beat]??'';
+ const done=typed>=text.length;
+ $('line').textContent=done?text:text.slice(0,Math.floor(typed));
+ $('more').hidden=!talking||last||!done;
+ $('beat-count').textContent=talking&&beats.length>1?(beat+1)+' / '+beats.length:'';
+ const showTail=last&&done;
+ $('choices').hidden=!showTail;$('puzzle').hidden=!(puzzleShown&&showTail);
+ if(showTail&&!tailShown){
+  tailShown=true;
+  if(!coarse)$('choices').querySelector('button')?.focus({preventScroll:true});
+ }
+}
+function advance(){
+ if(state!=='dialog'||!talking)return false;
+ const text=beats[beat]??'';
+ if(typed<text.length){typed=Infinity;renderBeat();return true;}
+ if(beat<beats.length-1){beat++;typed=0;audio.fx('blip');renderBeat();return true;}
+ return false;
 }
 function addNavigation(container){
  const group=document.createElement('div');
  const options=step===1
   ? [...searchSpots.filter(item=>!found.has(item.site.id)).map(item=>({at:item.at,label:item.site.label})),spots[1]]
-  : [spots[step===5?2:step===6||step===7||step===11?0:step>=12?step-5:step>=8?step-4:step===4?3:step]];
+  : [goalSpot()];
  for(const option of options.filter(Boolean)){
   const button=document.createElement('button');button.textContent='Показать путь · '+option.label;
   button.onclick=()=>{waypoint=option;resume();};group.append(button);
  }
- if(waypoint){
+ if(waypoint||!navHidden){
   const clear=document.createElement('button');clear.textContent='Убрать указатель';
-  clear.onclick=()=>{waypoint=null;resume();};group.append(clear);
+  clear.onclick=()=>{waypoint=null;navHidden=true;resume();};group.append(clear);
  }
  container.append(group);
 }
+// Куда идти сейчас: ближайшая ненайденная улика в главе с архивом, иначе место задания.
+function goalSpot(){
+ const p=player.root.position;
+ if(step===1){
+  const left=searchSpots.filter(item=>!found.has(item.site.id));
+  if(left.length){
+   const next=left.reduce((a,b)=>distance(a.at,p)<distance(b.at,p)?a:b);
+   return {at:next.at,label:next.site.label};
+  }
+  return spots[1];
+ }
+ return spots[step===0?0:step===5?2:step===6||step===7||step===11?0:step>=12?step-5:step>=8?step-4:step===4?3:step]??null;
+}
+function currentGoal(){return waypoint??(navHidden?null:goalSpot());}
 function updateNavigation(){
  const hud=$('waypoint'),hint=$('nearby');
  hud.hidden=true;hint.hidden=true;
- if(state!=='play')return;
+ if(state!=='play'){fx.guide(time,player.root.position,null);return;}
  const p=player.root.position;
  const clue=searchSpots.find(item=>distance(item.at,p)<2.25);
  const nearby=clue?.site.label??spots[nearest()]?.hint;
  if(nearby){hint.textContent=(coarse?'Действие · ':'E · ')+nearby;hint.hidden=false;}
- if(!waypoint)return;
- const meters=distance(waypoint.at,p);
- if(meters<1.7){waypoint=null;return;}
- const dx=waypoint.at.x-p.x,dz=waypoint.at.z-p.z;
+ const goal=currentGoal();
+ fx.guide(time,p,goal?.at??null);
+ if(!goal)return;
+ const meters=distance(goal.at,p);
+ if(meters<1.7){if(waypoint)waypoint=null;return;}
+ const dx=goal.at.x-p.x,dz=goal.at.z-p.z;
  const bearing=Math.atan2(forward.x*dz-forward.z*dx,forward.x*dx+forward.z*dz);
  hud.firstElementChild.style.transform='rotate('+bearing+'rad)';
- hud.lastElementChild.textContent=waypoint.label+' · '+Math.round(meters)+' м';
+ hud.lastElementChild.textContent=goal.label+' · '+Math.round(meters)+' м';
  hud.hidden=false;
 }
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
@@ -210,10 +279,13 @@ function interact(){
  if(state!=='play')return;
  const hidden=searchSpots.find(item=>distance(item.at,player.root.position)<2.25);
  if(hidden){
-  found.add(hidden.site.id);checkpoint();show(hidden.site.id);return;
+  const fresh=!found.has(hidden.site.id);
+  found.add(hidden.site.id);checkpoint();
+  if(fresh){audio.fx('find');flash();fx.burst(hidden.at.x,height(hidden.at.x,hidden.at.z)+.6,hidden.at.z,0xffe7a0,36,3.6);}
+  show(hidden.site.id);return;
  }
  const spot=nearest();
- if(spot===-1){tell('Здесь ничего не удалось найти.');return;}
+ if(spot===-1){think(['Тут пусто…','Ничего интересного.','Хм, не здесь.'][Math.floor(Math.random()*3)]);return;}
  if(step>=5){
   if(step===11&&(spot===0||spot===6))show('northIntro');
   else if(step>=12&&step<=16&&spot===step-5)show(spots[spot].scene);
@@ -223,14 +295,14 @@ function interact(){
   else if(step===7&&spot===0)show('expedition');
   else if(spot===2&&step===5)show('circuit');
   else if(spot===0&&step===6)show('reef');
-  else tell(step===7?'Южный маяк ответил на сигнал.':'Здесь пока нет новых сведений.');
+  else think(step===7?'Южный маяк ответил на сигнал.':'Здесь пока нет новых сведений.');
   return;
  }
- if(spot>=4){tell('К этой станции стоит вернуться позже.');return;}
+ if(spot>=4){think('К этой станции стоит вернуться позже.');return;}
  if(spot===0&&step===1){show('casebook');return;}
- if(spot===0&&step>0){tell(step===4?'Мара смотрит, как лодки входят в бухту.':'Мара ждёт новостей у причала.');return;}
- if(spot===1&&step!==1){tell(step===0?'Сначала поговори с Марой.':'Ключ от башни уже у тебя.');return;}
- if(spot===2&&step>2){tell('Ретранслятор работает.');return;}
+ if(spot===0&&step>0){think(step===4?'Мара смотрит, как лодки входят в бухту.':'Мара ждёт новостей у причала.');return;}
+ if(spot===1&&step!==1){think(step===0?'Сначала поговори с Марой.':'Ключ от башни уже у тебя.');return;}
+ if(spot===2&&step>2){think('Ретранслятор работает.');return;}
  if(spot===3&&step===4){show('south');return;}
  show(spot===2&&step<2?'relayEarly':spot===3&&step<3?'towerEarly':spots[spot].scene);audio.fx('dialog');
 }
@@ -268,17 +340,24 @@ function flight(dt){
   o.addScaledVector(orbFlight.v,dt*13);
   o.y=height(o.x,o.z)+1.05+Math.sin(orbFlight.age*5)*.37;
  }
+ fx.spark(o);
  if(stun<=0&&distance(o,guard.root.position)<.92){
-  stun=6;orbFlight.back=true;tell('Сторож оглушён.');audio.fx('stun');
+  stun=6;orbFlight.back=true;audio.fx('stun');fx.shake(.55);
+  const g=guard.root.position;fx.burst(g.x,g.y+1.4,g.z,0x9dffe0,34,3.4);
+  bubbles.say(guard,'Ох… звёздочки…',2.4);guardSaw=false;
  }
 }
 function patrol(dt,sneaking){
  if(stun>0){
   stun-=dt;guard.pose(time,0,dt,{stunned:true});
+  if(stun>0&&Math.random()<dt*7){const g=guard.root.position,a=time*4;fx.spark({x:g.x+Math.cos(a)*.35,y:g.y+2.05,z:g.z+Math.sin(a)*.35},0xfff0a0);}
   return;
  }
  const g=guard.root.position,p=player.root.position;
  const see=distance(g,p)<(sneaking?1.42:5.3);
+ if(see&&!guardSaw){bubbles.say(guard,'Эй! Стой!',1.8,'shout');audio.fx('alert');}
+ else if(!see&&guardSaw&&lock<=0)bubbles.say(guard,'Хм… показалось.',2);
+ guardSaw=see;
  const dest=see?p:path[guardTarget],dx=dest.x-g.x,dz=dest.z-g.z,d=Math.hypot(dx,dz);
  if(d<.3&&!see)guardTarget=(guardTarget+1)%path.length;
  let travel=0;
@@ -288,7 +367,8 @@ function patrol(dt,sneaking){
   lock=1.2;
   const x=p.x<14?8.7:19,z=4.7;
   setAt(player,x,z);player.resetGait();follow.copy(player.root.position);
-  tell('Сторож вытеснил тебя к тропе. Попробуй красться или брось шар.');audio.fx('stun');
+  tell('Сторож вытеснил тебя к тропе. Крадись или брось шар.');audio.fx('stun');fx.shake(.4);
+  bubbles.say(guard,'Прочь от станции!',2.2,'shout');guardSaw=false;
  }
 }
 function update(dt){
@@ -304,12 +384,41 @@ function update(dt){
   travel=move(player,dx*speed*dt,dz*speed*dt);
   turn(player,dx,dz,dt);facing.set(dx,0,dz);
  }
+ const p=player.root.position;
+ jumpQueued=Math.max(0,jumpQueued-dt);
+ if(jumpQueued>0&&jumpY<=0){
+  jumpQueued=0;jumpV=5.6;audio.fx('jump');fx.dust(p.x,p.z,surface(p.x,p.z),.8);
+ }
+ if(jumpY>0||jumpV>0){
+  jumpV-=17*dt;jumpY+=jumpV*dt;
+  if(jumpY<=0){
+   jumpY=0;const ground=surface(p.x,p.z);
+   fx.land(p.x,p.z,ground);audio.fx('land');fx.shake(.16);jumpV=0;
+  }
+ }
+ p.y=height(p.x,p.z)+jumpY;
  poseHeroes(dt,travel,sneaking);
- if(player.stepped&&time>=nextFoot){audio.fx('step');nextFoot=time+.12;}
+ if(player.stepped&&time>=nextFoot){
+  const ground=surface(p.x,p.z);audio.fx(ground);nextFoot=time+.12;
+  if(!sneaking&&travel/dt>3.2)fx.dust(p.x,p.z,ground,1);
+  else if(ground==='sand')fx.dust(p.x,p.z,ground,.5);
+ }
+ ambient(dt);
  if(time>=nextGull){audio.fx('gull');nextGull=time+10+Math.random()*11;}
  audio.shore(T.MathUtils.smoothstep(coast(player.root.position.x,player.root.position.z),.52,.93));
  lock=Math.max(0,lock-dt);flight(dt);patrol(dt,sneaking);
  if(time>toastUntil)$('toast').textContent='';
+}
+// Живой фон: Мара зовёт и подсказывает, над ненайденными уликами мерцают искры.
+function ambient(dt){
+ const p=player.root.position,d=distance(p,mara.root.position);
+ if(step===0&&d>3.5&&d<18&&time>nextCall){bubbles.say(mara,'Рен! Сюда, скорее!',2.6,'shout');nextCall=time+7;}
+ if(d<4.2&&!maraNear){maraNear=true;if(step>0&&maraLines[step])bubbles.say(mara,maraLines[step],3);}
+ if(d>6.5)maraNear=false;
+ if(time>nextTwinkle){
+  nextTwinkle=time+.09;
+  for(const item of searchSpots)if(!found.has(item.site.id)&&distance(item.at,p)<22)fx.twinkle(item.at.x,item.at.z);
+ }
 }
 function poseHeroes(dt,travel=0,sneaking=quiet){
  const nearMara=distance(player.root.position,mara.root.position);
@@ -318,6 +427,7 @@ function poseHeroes(dt,travel=0,sneaking=quiet){
 }
 function camera(dt){
  const {cam}=world;
+ fx.unshake(cam);
  if(state==='cover'){
   coverTime+=dt;
   const a=.48+Math.sin(coverTime*.16)*.12;
@@ -335,10 +445,12 @@ function camera(dt){
   const targetX=follow.x-Math.sin(yaw)*1.8,targetZ=follow.z-Math.cos(yaw)*1.8;
   cam.position.lerp(cameraPosition.set(follow.x+Math.sin(yaw)*dist,follow.y+up,follow.z+Math.cos(yaw)*dist),f);
   cam.lookAt(targetX,follow.y+1.1,targetZ);snapCamera=false;
+  fx.applyShake(cam,dt);
  }
  cam.getWorldDirection(forward);forward.y=0;forward.normalize();
  world.clearView(state==='cover'?null:player.root.position,dt);
  updateNavigation();
+ bubbles.update();
 }
 function animate(t){
  const dt=Math.min(.1,(t-prev)/1000);prev=t;time+=dt;
@@ -348,6 +460,8 @@ function animate(t){
   while(remaining>slice){update(slice);remaining-=slice;}
   if(remaining>0)update(remaining);
  }else{poseHeroes(dt);guard.pose(time,0,dt,{stunned:stun>0});}
+ if(state==='dialog'&&talking&&typed<(beats[beat]?.length??0)){typed+=dt*62;renderBeat();}
+ fx.update(dt);
  camera(dt);
  if(world.accelerated||t-lastDraw>76){world.draw(time,power);lastDraw=t;}
  requestAnimationFrame(animate);
@@ -367,17 +481,23 @@ stick.addEventListener('pointermove',e=>{if(e.pointerId===joy.pointer)pointer(e)
 for(const event of ['pointerup','pointercancel','lostpointercapture'])stick.addEventListener(event,e=>{if(joy.pointer===e.pointerId)releaseStick();});
 addEventListener('blur',clearInput);
 addEventListener('keydown',e=>{
+ if(state==='dialog'&&talking&&!e.repeat&&['Space','Enter','KeyE'].includes(e.code)){
+  const onButton=document.activeElement?.closest?.('#choices,#puzzle');
+  if(!onButton&&advance()){e.preventDefault();return;}
+ }
  if(e.code==='KeyC'&&state==='play'&&!e.repeat)cycleCamera();
  if(e.code==='Escape'&&!e.repeat){if(state==='play')show('pause');else if(dialogKey==='pause')resume();}
  if(state!=='play')return;
- if(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight','KeyE','Space','KeyC','KeyQ','KeyR'].includes(e.code))e.preventDefault();
+ if(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight','KeyE','Space','KeyF','KeyC','KeyQ','KeyR'].includes(e.code))e.preventDefault();
  keys.add(e.code);
  if(!e.repeat&&e.code==='KeyE')interact();
- if(!e.repeat&&e.code==='Space')cast();
+ if(!e.repeat&&e.code==='Space')jumpQueued=.15;
+ if(!e.repeat&&e.code==='KeyF')cast();
 });
 addEventListener('keyup',e=>keys.delete(e.code));
 $('sneak').onclick=()=>{quiet=!quiet;$('sneak').setAttribute('aria-pressed',String(quiet));};
-$('orb').onclick=cast;$('use').onclick=interact;$('sound').onclick=()=>sound();
+$('orb').onclick=cast;$('jump').onclick=()=>{if(state==='play')jumpQueued=.15;};
+$('dialog').addEventListener('click',e=>{if(!e.target.closest('button,summary,details,a'))advance();});$('use').onclick=interact;$('sound').onclick=()=>sound();
 $('camera').onclick=cycleCamera;
 $('casebook').onclick=()=>{if(state==='play'&&step>=1)show('casebook');};
 $('replay').onclick=()=>{if(!audio.enabled)sound(true);else audio.speak(dialogKey,story[dialogKey].text);};
@@ -409,6 +529,7 @@ $('menu').onclick=()=>{if(state==='play')show('pause');else if(dialogKey==='paus
 $('start').onclick=()=>{sound(true);const saved=savedGame();restart(saved);if(!saved)show('opening');};
 try{
  world=createWorld($('viewport'),coarse);
+ fx=createFx(world.scene);bubbles=createBubbles($('bubbles'),world.cam);
  player=character(world.scene,[0x4b746b,0xe0ab5e,0xc59271,0x483730],1,'hero');
  mara=character(world.scene,[0x76556a,0xe5d3aa,0xbd8a6b,0xb5a98b],.95,'mara');
  guard=character(world.scene,[0x70504a,0xcea475,0x999381,0x383b36],1.08,'guard');

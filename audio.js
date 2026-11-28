@@ -90,7 +90,17 @@ export function makeAudio(recorded={}){
   fx(kind){
    if(!ctx||!enabled||ctx.state!=='running')return;
    const t=ctx.currentTime;
-   if(kind==='step'){noiseSource(t,.16,.14,740+Math.random()*320,'bandpass');oscillator(97,t,.14,.051,master,'sine',55);}
+   if(kind==='step'||kind==='grass'){noiseSource(t,.16,.14,740+Math.random()*320,'bandpass');oscillator(97,t,.14,.051,master,'sine',55);}
+   // шаги звучат по-разному: песок шуршит, камень щёлкает, доски глухо стучат
+   if(kind==='sand')noiseSource(t,.22,.13,2300+Math.random()*700,'bandpass');
+   if(kind==='stone'){noiseSource(t,.07,.12,3200+Math.random()*900,'highpass');oscillator(240+Math.random()*60,t,.06,.05,master,'triangle',140);}
+   if(kind==='wood'){oscillator(150+Math.random()*25,t,.13,.13,master,'triangle',92);noiseSource(t,.06,.07,900,'bandpass');}
+   if(kind==='jump'){noiseSource(t,.14,.08,1200,'bandpass');oscillator(210,t,.16,.06,master,'sine',330);}
+   if(kind==='land'){noiseSource(t,.22,.2,520,'lowpass');oscillator(80,t,.2,.1,master,'sine',45);}
+   if(kind==='find')[76,81,84,88].forEach((n,i)=>{oscillator(hz(n),t+i*.07,.7,.07,master,'sine');oscillator(hz(n+12),t+i*.07,.3,.02,master,'triangle');});
+   if(kind==='solve')[67,71,74,79,83].forEach((n,i)=>oscillator(hz(n),t+i*.09,1.1,.09,master,'triangle'));
+   if(kind==='blip')oscillator(660,t,.07,.03,master,'sine',720);
+   if(kind==='alert'){oscillator(520,t,.12,.09,master,'square',780);oscillator(780,t+.13,.18,.07,master,'square',620);}
    if(kind==='orb'){oscillator(380,t,.38,.14,master,'sine',1240);noiseSource(t,.26,.095,1800,'bandpass');}
    if(kind==='stun'){oscillator(171,t,.36,.12,master,'triangle',72);noiseSource(t,.23,.095,1300,'bandpass');}
    if(kind==='dialog')oscillator(392,t,.19,.072,master,'sine',524);
