@@ -7,6 +7,7 @@ import {questSites} from './locations.js';
 import {theme,waterColors,applyPalette} from './palette.js';
 import {relief,steepness} from './relief.js';
 import {scenery} from './scenery.js';
+import {cloudGLSL,linkClouds} from './clouds.js';
 
 const {sin, cos, hypot, PI}=Math;
 export const height=(x,z)=>relief(x,z)+.46+sin(x*.19)*.42+cos(z*.17)*.37+sin((x+z)*.26)*.18
@@ -18,6 +19,7 @@ const std=(color,roughness=.86)=>new T.MeshStandardMaterial({color,roughness});
 const glow=(color,intensity=2)=>new T.MeshStandardMaterial({color,emissive:color,emissiveIntensity:intensity,roughness:.32});
 const white=std(0xc7bba1), wall=std(0x94887b), mortar=std(0x514a43), wood=std(0x473025), paleWood=std(0x85644a), roof=std(0x813f38);
 const blueRoof=std(0x325b59), iron=std(0x272e29), glass=glow(0xffbc5a,2.1), brass=std(0xb88e46,.47);
+glass.userData.glow=2.1;
 const moss=std(0x475c3f), stone=std(0x626b61), paper=std(0xebd7ad), pale=glow(0xffd496,2.7);
 const box=new T.BoxGeometry(1,1,1), sphere=new T.SphereGeometry(1,16,11), rock=new T.IcosahedronGeometry(1,1), cone=new T.ConeGeometry(1,1,10);
 const cylinder=new T.CylinderGeometry(1,1,1,12);
@@ -96,7 +98,13 @@ function terrain(scene,accelerated){
    shader.vertexShader='attribute float shoreWeight; varying float vShore; varying vec2 vSurface;\n'+shader.vertexShader;
    shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>',
     '#include <begin_vertex>\nvShore=shoreWeight; vSurface=uv*vec2(37.0,27.0);');
-   shader.fragmentShader='uniform sampler2D shoreMap; varying float vShore; varying vec2 vSurface;\n'+shader.fragmentShader;
+   shader.fragmentShader='uniform sampler2D shoreMap; varying float vShore; varying vec2 vSurface; varying vec2 vCloud;\n'+cloudGLSL+shader.fragmentShader;
+   // Тени облаков бегут по земле (только прямой солнечный свет).
+   linkClouds(shader.uniforms);
+   shader.vertexShader='varying vec2 vCloud;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvCloud=transformed.xz;');
+   shader.fragmentShader=shader.fragmentShader.replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
+    if(cloudShadow>0.){float cShade=1.-cloudShadow*cloudSoft((vCloud+cloudSunOffset)/60.);
+     reflectedLight.directDiffuse*=cShade;reflectedLight.directSpecular*=cShade;}`);
    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',    `vec3 meadowColor=texture2D(map,vSurface).rgb;
      ${theme?'meadowColor=vec3(dot(meadowColor,vec3(.33,.45,.22)));':''}
      vec3 shoreColor=texture2D(shoreMap,vSurface*0.74).rgb;
@@ -107,7 +115,9 @@ function terrain(scene,accelerated){
  const ground=new T.Mesh(g,material);ground.receiveShadow=true;scene.add(ground);
 }
 function water(scene){
- const u={time:{value:0},storm:{value:0},lightDir:{value:new T.Vector3(-37,28,20).normalize()}};
+ const u={time:{value:0},storm:{value:0},lightDir:{value:new T.Vector3(-37,28,20).normalize()},
+  cloudReflect:{value:0},cloudLit:{value:new T.Color(1,.9,.8)},cloudDark:{value:new T.Color(.4,.4,.5)}};
+ linkClouds(u);
  for(const [key,rgb] of Object.entries(waterColors))u[key]={value:new T.Vector3(...rgb)};
  const surface=`
  float coastAt(vec2 q){
@@ -144,8 +154,8 @@ function water(scene){
  }
  `,fragmentShader:`
  varying vec3 p; uniform float time;uniform vec3 lightDir;
- uniform vec3 shallow,deep,reflectLow,reflectHigh,far,foam,shine;
- `+surface+`
+ uniform vec3 shallow,deep,reflectLow,reflectHigh,far,foam,shine,cloudLit,cloudDark;uniform float cloudReflect;
+ `+surface+cloudGLSL+`
  float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
  float noise(vec2 p){
   vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
@@ -178,7 +188,14 @@ function water(scene){
  absorb=mix(absorb,1.,openSea);
  vec3 rgb=mix(shallow,deep,absorb);
  vec3 reflection=reflect(-v,n);
- rgb=mix(rgb,mix(reflectLow,reflectHigh,smoothstep(.02,.8,reflection.y)),fres);
+ vec3 skyRef=mix(reflectLow,reflectHigh,smoothstep(.02,.8,reflection.y));
+ if(cloudReflect>0.){
+  // в воде отражаются облака, а их тени темнят воду
+  float rc=cloudDensity(reflection.xz/(max(reflection.y,0.)+.1)*1.4)*smoothstep(0.,.14,reflection.y);
+  skyRef=mix(skyRef,mix(cloudDark,cloudLit,.65),rc*.8*cloudReflect);
+  rgb*=1.-cloudShadow*.55*cloudSoft((q+cloudSunOffset)/60.);
+ }
+ rgb=mix(rgb,skyRef,fres);
  float phase=d*165.+time*2.3+.7*sin(q.x*.16+q.y*.19);
  float broken=noise(q*1.8+vec2(time*.12,-time*.16));
  float crest=pow(.5+.5*cos(phase),9.);
@@ -214,7 +231,7 @@ function lantern(parent,x,y,z,castLight=true){
  for(const i of [-1,1])for(const j of [-1,1])b(parent,iron,x+i*.15,y,z+j*.15,.035,.54,.035);
  obj(parent,cone,iron,x,y+.32,z,.29,.22,.29);
  if(!castLight)return;
- const light=new T.PointLight(0xffb05d,14,8,2);light.position.set(x,y+.03,z);parent.add(light);
+ const light=new T.PointLight(0xffb05d,14,8,2);light.position.set(x,y+.03,z);light.userData.lamp=14;parent.add(light);
 }
 function cottage(scene,x,z,turn,w=4.2,d=3.6){
  const p=group(scene,x,height(x,z)-.05,z);p.rotation.y=turn;
@@ -323,11 +340,11 @@ function lighthouse(scene){
  const beamMaterial=new T.ShaderMaterial({transparent:true,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending,vertexShader:`
  varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}
  `,fragmentShader:`
- varying vec2 v;void main(){float a=pow(v.y,2.)*.22;gl_FragColor=vec4(1.,.73,.36,a);}
- `});
+ uniform float strength;varying vec2 v;void main(){float a=pow(v.y,2.)*.22*strength;gl_FragColor=vec4(1.,.73,.36,a);}
+ `,uniforms:{strength:{value:1}}});
  const beam=obj(beamPivot,new T.ConeGeometry(4.4,43,28,1,true),beamMaterial,21.45,0,0);beam.rotation.z=PI/2;beam.castShadow=false;beam.receiveShadow=false;beam.userData.lightBeam=true;
  const glowLight=new T.PointLight(0xffc17a,24,19,1.85);glowLight.position.y=9.35;p.add(glowLight);
- return {lens,beamPivot,glowLight};
+ return {lens,beamPivot,glowLight,beamStrength:beamMaterial.uniforms.strength};
 }
 function cliff(scene,x,z,rx,rz,top){
  const n=11,positions=[],colors=[],rings=[],c=new T.Color();
@@ -629,8 +646,10 @@ export function createWorld(canvasParent,touch){
  },draw(time,power,dark=false){
   waterTime.value=time;tower.beamPivot.rotation.y=time*(power?.55:.19);
   tower.beamPivot.visible=!dark&&(power||sin(time*.75)>.55);
-  tower.glowLight.intensity=dark?0:power?42:8+Math.max(0,sin(time*2.1))*11;
-  tower.lens.material.emissiveIntensity=dark?.1:power?3.7:.8+Math.max(0,sin(time*2.1))*.9;
+  const lamps=this.lampScale??1;
+  tower.glowLight.intensity=(dark?0:power?42:8+Math.max(0,sin(time*2.1))*11)*lamps;
+  tower.lens.material.emissiveIntensity=(dark?.1:power?3.7:.8+Math.max(0,sin(time*2.1))*.9)*Math.min(1.3,.5+lamps*.6);
+  if(this.sky)this.sky.position.copy(cam.position);
   sites.update(time,power);props.update(time);ring.rotation.y=time*2;motes.position.set(sin(time*.24)*1.3,sin(time*.38)*.32,cos(time*.21)*.6);
   if(this.post)this.post(scene,cam,time);else renderer.render(scene,cam);
  }};

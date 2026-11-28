@@ -79,3 +79,6 @@
 #intro-skip:hover{background:#3d3522}
 .cover button.ghost{margin-top:10px;background:none;border:1px solid #e9c77a88;color:#f3dca4;padding:9px 16px;border-radius:30px;font-size:14px;width:auto}
 @media(orientation:portrait){#intro::before,#intro::after{height:5vh}#intro-sub{bottom:calc(5vh + 14px)}#intro-skip{top:calc(5vh + 10px)}}
+
+#clock{align-self:center;padding:0 11px;min-height:34px;line-height:34px;border-radius:50px;background:#101c1dc0;border:1px solid #cad7c14a;font-size:13px;font-weight:700;color:#f3dfb4;font-variant-numeric:tabular-nums;white-space:nowrap}
+@media(max-width:500px){#clock{padding:0 7px;font-size:11px;min-height:30px;line-height:30px}}

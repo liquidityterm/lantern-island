@@ -11,6 +11,9 @@ const {sin,cos,atan2,hypot,PI,abs,min,max,random}=Math;
 const wrap=a=>atan2(sin(a),cos(a));
 
 const VIEW={range:6.8,sneakRange:3.4,half:.72};
+// Ночью стражники видят ближе (до 35%); значение ставит смена суток (daycycle.js).
+export const darkness={value:0};
+const sight=sneaking=>(sneaking?VIEW.sneakRange:VIEW.range)*(1-.35*darkness.value);
 // Укрытия у ретранслятора: кусты и высокая трава вне маршрута сторожа.
 export const hideouts=[[11.4,7.2],[19.2,5.6],[19.4,-.4],[12.6,-3.6],[8.6,2.2],[17.6,-4.6]];
 
@@ -104,7 +107,7 @@ export function createGuardBrain(scene,{guard,path,blocks:allBlocks,move,turn,sa
   const d=hypot(p.x-g.x,p.z-g.z);
   if(d<(sneaking?.9:1.5))return 1;                       // вплотную заметит в любом случае
   if(hidden)return 0;
-  const range=sneaking?VIEW.sneakRange:VIEW.range;
+  const range=sight(sneaking);
   if(d>range)return 0;
   const off=abs(wrap(atan2(p.x-g.x,p.z-g.z)-facing));
   if(off>VIEW.half)return 0;
@@ -192,7 +195,7 @@ export function createGuardBrain(scene,{guard,path,blocks:allBlocks,move,turn,sa
    lookPoint.set(g.x+sin(facing)*4,g.y+1.6,g.z+cos(facing)*4);
    guard.pose(time,travel,dt,{alert:mode==='chase'||mode==='search',look:seen>0?eye:lookPoint});
    const color=mode==='chase'?angry:suspicion>.05||mode==='investigate'||mode==='search'?warn:calm;
-   drawCone(g.x,g.z,facing,sneaking?VIEW.sneakRange:VIEW.range,color,mode==='chase'?.34:.24+suspicion*.16);
+   drawCone(g.x,g.z,facing,sight(sneaking),color,mode==='chase'?.34:.24+suspicion*.16);
    const caught=mode==='chase'&&hypot(p.x-g.x,p.z-g.z)<.85&&caughtCooldown<=0;
    if(caught){caughtCooldown=2;mode='patrol';suspicion=0;said='';pause=1.5;}
    return {hidden,caught,suspicion,mode};
