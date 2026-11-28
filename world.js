@@ -47,7 +47,7 @@ function segmentDistance(x,z,a,q){
  return hypot(x-a[0]-dx*t,z-a[1]-dz*t);
 }
 const northRoute=[[7,-20],...northernStops.map(([x,z])=>[x,z])];
-function pathDistance(x,z){
+export function pathDistance(x,z){
  let d=Infinity;
  for(let i=1;i<route.length;i++)d=Math.min(d,segmentDistance(x,z,route[i-1],route[i]));
  for(let i=1;i<northRoute.length;i++)d=Math.min(d,segmentDistance(x,z,northRoute[i-1],northRoute[i]));

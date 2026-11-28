@@ -407,6 +407,9 @@ export function character(scene,palette,scale=1,kind='hero'){
   const upper=.42,lower=.405;
   bodyShadow.place(root.position.x+.15,root.position.z-.08);
   const walking=speed>.09;
+  // в прыжке ноги поднимаются вместе с телом и слегка поджимаются
+  const air=max(0,root.position.y-height(root.position.x,root.position.z));
+  const tuck=smooth(air,.02,.35);
   for(const l of limbs){
    const {leg,knee,foot,side}=l;
    const c=(phase+(side===1?.5:0))%1;
@@ -418,12 +421,12 @@ export function character(scene,palette,scale=1,kind='hero'){
    const rollT=support?smooth(c/stance,.55,1)*moving:0;
    planted.set(side*(K.stepW+sneakW*.05+stunW*.07),0,ahead);
    root.localToWorld(planted);
-   if(support&&walking){
+   if(support&&walking&&tuck<.05){
     if(!l.grounded){l.anchor.copy(planted);if(l.init)actor.stepped=true;}
     else if(hypot(planted.x-l.anchor.x,planted.z-l.anchor.z)>.6*scale)l.anchor.copy(planted);
     l.grounded=true;planted.copy(l.anchor);
    }else l.grounded=false;
-   planted.y=height(planted.x,planted.z)+(.105+lift+rollT*.055)*scale;
+   planted.y=height(planted.x,planted.z)+(.105+lift+rollT*.055)*scale+air+tuck*(side===1?.16:.24)*scale;
    if(!l.init){l.pos.copy(planted);l.init=true;}
    else if(l.grounded)l.pos.copy(planted);
    else l.pos.lerp(planted,1-exp(-dt*(walking?34:12)));

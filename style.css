@@ -22,3 +22,29 @@
 .challenge-board{display:grid;gap:4px;margin:8px 0}.dialog .challenge-board button{margin:0;min-height:44px}.challenge-board.lamps{grid-template-columns:repeat(4,1fr);max-width:340px}.dialog .challenge-board.lamps button{text-align:center;padding:4px;color:#d3dbc7}.dialog .challenge-board.lamps button[aria-pressed=true]{color:#ffe598;background:#5e512c;border-color:#c6ab62}.challenge-board.chess{grid-template-columns:repeat(8,minmax(0,1fr));gap:1px;width:min(100%,290px)}.dialog .challenge-board.chess button{position:relative;aspect-ratio:1;min-height:0;padding:0;text-align:center;font:clamp(17px,4.8vw,30px)/1 'DejaVu Sans','Segoe UI Symbol',serif;border:0;border-radius:0;color:#1b211c}.dialog .challenge-board.chess button[data-piece=w]{color:#fff8e8;text-shadow:0 1px 3px #171c1b}.challenge-board.chess .light-square{background:#b6ad8b}.challenge-board.chess .dark-square{background:#6e8071}.dialog .challenge-board.chess button[aria-pressed=true]{outline:2px solid #f9cd61;outline-offset:-2px}.challenge-board.chess small{position:absolute;left:2px;bottom:1px;color:#181d18;letter-spacing:0;font-size:8px}.dialog #puzzle details{margin:8px 0;color:#e3c481}.dialog #puzzle details p{margin-top:6px}
 .dialog .fieldbook{padding:8px 12px;margin:8px 0;border:1px solid #7b846e;background:#192923;border-radius:5px}.dialog .fieldbook summary{cursor:pointer;color:#f3cf84;font-weight:700;min-height:32px}.dialog .fieldbook p{margin:8px 0}.dialog .fieldbook [role=status]:empty{display:none}
 #waypoint,#nearby{position:absolute;z-index:1;left:50%;transform:translateX(-50%);max-width:70vw;text-align:center;pointer-events:none;color:#ffe6a9;background:#12201eed;border:1px solid #8f805a;border-radius:6px;padding:5px 10px;font-size:12px}#waypoint{top:88px}#waypoint span:first-child{display:inline-block;margin-right:4px}#nearby{bottom:25%}
+
+/* ── Живой разговор: фразы по одной в полосе внизу экрана ── */
+.dialog.talk{align-self:end;width:min(760px,calc(100% - 20px));max-height:56%;padding:14px clamp(16px,3vw,24px) 14px;background:linear-gradient(180deg,#101c1ae8,#0d1716f7);cursor:pointer}
+.dialog.talk h2{font-size:clamp(18px,3vw,22px);margin:3px 0 6px}
+.dialog.talk #line{font-size:clamp(16px,2.8vw,19px);line-height:1.45;margin:0 0 6px;min-height:2.9em;color:#f3eedd}
+.dialog.talk #choices button,.dialog.talk #puzzle{cursor:auto}
+.beat-row{display:flex;justify-content:space-between;align-items:center;min-height:18px;font-size:12px;color:var(--muted)}
+.beat-row:has(#beat-count:empty):has(#more[hidden]){display:none}
+#more{color:var(--gold);font-weight:700;letter-spacing:.06em;animation:more-pulse 1.1s ease-in-out infinite}
+@keyframes more-pulse{50%{opacity:.45;transform:translateX(3px)}}
+.dialog:not(.talk) .beat-row{display:none}
+
+/* ── Облачка реплик над героями ── */
+#bubbles{position:absolute;inset:0;pointer-events:none;z-index:1;overflow:hidden}
+.bubble{position:absolute;left:0;top:0;max-width:min(240px,60vw);padding:6px 11px;border-radius:14px;background:#fbf4dfee;color:#1b2321;font:600 14px/1.3 system-ui,sans-serif;box-shadow:0 3px 14px #0006;white-space:normal;text-align:center;transition:opacity .3s}
+.bubble::after{content:'';position:absolute;left:50%;bottom:-6px;margin-left:-6px;border:6px solid transparent;border-bottom:0;border-top-color:#fbf4dfee}
+.bubble.shout{background:#ffd98aee;font-weight:800}
+.bubble.shout::after{border-top-color:#ffd98aee}
+.bubble.pop{animation:bubble-pop .28s cubic-bezier(.3,1.6,.5,1)}
+.bubble.fading{opacity:0}
+@keyframes bubble-pop{from{scale:.4;opacity:0}to{scale:1;opacity:1}}
+
+/* ── Вспышка при находке и решённой головоломке ── */
+#flash{position:fixed;inset:0;pointer-events:none;z-index:3;opacity:0;background:radial-gradient(ellipse at center,#fff2c455 0%,#ffe2a022 45%,transparent 75%)}
+#flash.on{animation:flash .6s ease-out}
+@keyframes flash{0%{opacity:0}15%{opacity:1}100%{opacity:0}}

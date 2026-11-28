@@ -12,7 +12,9 @@
 <div id="viewport"></div>
 <div id="waypoint" hidden><span aria-hidden="true">▲</span> <span></span></div>
 <div id="nearby" hidden></div>
+<div id="bubbles" aria-live="polite"></div>
 <div class="vignette"></div>
+<div id="flash"></div>
 <header id="hud" hidden>
  <div class="mission"><small id="chapter-label">ГЛАВА I · ГОЛОС ПОД ВОДОЙ</small><strong id="objective"></strong><span id="detail"></span></div>
  <div class="tools"><button id="casebook" aria-label="Журнал улик" title="Журнал улик" hidden>▤</button><button id="camera" aria-label="Сменить вид камеры" title="Сменить вид камеры (C)">◈</button><button id="sound" aria-label="Звук" aria-pressed="false">♫</button><button id="menu" aria-label="Пауза">Ⅱ</button></div>
@@ -20,9 +22,9 @@
 <div id="toast" role="status"></div>
 <div id="touch" hidden>
  <div id="stick" aria-label="Джойстик движения"><div></div></div>
- <div class="actions"><button id="sneak" aria-pressed="false">Тихо</button><button id="orb" aria-label="Бросить шар">Шар</button><button id="use">Действие</button></div>
+ <div class="actions"><button id="sneak" aria-pressed="false">Тихо</button><button id="jump" aria-label="Прыжок">Прыжок</button><button id="orb" aria-label="Бросить шар">Шар</button><button id="use">Действие</button></div>
 </div>
-<div id="keyboard" hidden><kbd>WASD</kbd> ходьба <kbd>Shift</kbd> красться <kbd>E</kbd> действие <kbd>Space</kbd> шар <kbd>C</kbd> вид <kbd>Q / R</kbd> поворот</div>
+<div id="keyboard" hidden><kbd>WASD</kbd> ходьба <kbd>Shift</kbd> красться <kbd>Space</kbd> прыжок <kbd>E</kbd> действие <kbd>F</kbd> шар <kbd>C</kbd> вид <kbd>Q / R</kbd> поворот</div>
 <section id="overlay">
  <div class="cover" id="cover">
   <small>3D-ПРИКЛЮЧЕНИЕ · ГЛАВА ПЕРВАЯ</small>
@@ -32,7 +34,7 @@
   <p class="caption" id="status">Подготовка трёхмерной сцены</p>
  </div>
  <div class="dialog" id="dialog" hidden>
-  <div class="dialog-top"><small id="speaker"></small><button id="replay" aria-label="Повторить реплику" hidden>♪ Повторить</button></div><h2 id="dialog-title"></h2><p id="line"></p><div id="puzzle" hidden></div><div id="choices"></div>
+  <div class="dialog-top"><small id="speaker"></small><button id="replay" aria-label="Повторить реплику" hidden>♪ Повторить</button></div><h2 id="dialog-title"></h2><p id="line"></p><div class="beat-row"><span id="beat-count"></span><span id="more" hidden>Дальше ▸</span></div><div id="puzzle" hidden></div><div id="choices"></div>
  </div>
 </section>
 <noscript>Откройте веб-ссылку на игру в Safari с включённым JavaScript.</noscript>
