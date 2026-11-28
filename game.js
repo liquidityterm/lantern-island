@@ -20,6 +20,7 @@ import {recorded} from './voices.js';
 import {puzzlePanel} from './puzzles.js';
 import {createIntro} from './intro.js';
 import {createInteriors,ITEMS} from './interiors.js';
+import {createDayCycle,START_HOUR} from './daycycle.js';
 
 const $=id=>document.getElementById(id);
 const coarse=matchMedia('(any-pointer:coarse)').matches || navigator.maxTouchPoints>0;
@@ -40,7 +41,7 @@ const searchSpots=searchSites.map(site=>({at:V(site.x,site.z),site}));
 let found=new Set(),waypoint=null;
 let world,player,mara,guard,state='cover',step=0,time=0,prev=0,quiet=false,dialogKey='',orbFlight=null,stun=0,guardTarget=0,lock=0,power=false;
 let toastUntil=0,coverTime=0,lastDraw=-Infinity,nextFoot=0,nextGull=4;
-let intro,fx,bubbles,puzzles,stations,guards=[],interiors,outsideYaw=0,seen=new Set(),jumpY=0,jumpV=0,jumpQueued=0,navHidden=false,guardSaw=false,maraNear=false,nextCall=0,nextTwinkle=0;
+let day,intro,fx,bubbles,puzzles,stations,guards=[],interiors,outsideYaw=0,seen=new Set(),jumpY=0,jumpV=0,jumpQueued=0,navHidden=false,guardSaw=false,maraNear=false,nextCall=0,nextTwinkle=0;
 // Реплика в окне разговора показывается по фразам: beats — части текста, typed — сколько букв уже видно.
 let beats=[],beat=0,typed=0,talking=false,tailShown=false,puzzleShown=false,storyActor=null;
 // Место, над которым говорят надписи, труба и линза: ближайшая точка задания рядом с героем.
@@ -70,7 +71,7 @@ function cycleCamera(){
  tell('Камера · '+cameraViews[cameraMode][0]);
 }
 function checkpoint(){
- try{localStorage.setItem(saveKey,JSON.stringify({step,ending,found:[...found],items:[...(interiors?.got??[])]}));}catch{}
+ try{localStorage.setItem(saveKey,JSON.stringify({step,ending,found:[...found],items:[...(interiors?.got??[])],hour:day?Math.round(day.hour*100)/100:undefined}));}catch{}
 }
 function savedGame(){
  try{
@@ -132,6 +133,7 @@ function resume(){
 function restart(saved=null){
  found=new Set(searchSites.filter(site=>Array.isArray(saved?.found)&&saved.found.includes(site.id)).map(site=>site.id));
  leaveRoom(true);interiors.restore(Array.isArray(saved?.items)?saved.items:[]);
+ day.hour=typeof saved?.hour==='number'?saved.hour:START_HOUR;
  player.resetGait();
  setAt(player,-8.2,20.1);player.root.rotation.y=Math.PI;facing.set(0,0,-1);
  setAt(mara,-6.4,15);mara.root.rotation.y=.18;
@@ -593,7 +595,7 @@ function camera(dt){
   coverTime+=dt;
   const a=.48+Math.sin(coverTime*.16)*.12;
   cam.position.set(37*Math.sin(a)+8,22,32*Math.cos(a)+3);
-  cam.lookAt(3,3,-7);
+  cam.lookAt(3,13,-7);
  }else{
   follow.lerp(player.root.position,1-Math.exp(-dt*6));
   const f=snapCamera?1:1-Math.exp(-dt*10),portrait=cam.aspect<1?1.19:1;
@@ -601,7 +603,7 @@ function camera(dt){
   tilt+=(tiltTarget-tilt)*f;
   // В доме камера ближе и круче смотрит сверху.
   const [,baseDistance,baseHeight]=interiors.room?['',6.4,8.6]:cameraViews[cameraMode];
-  const angle=T.MathUtils.clamp(Math.atan2(baseHeight,baseDistance)+tilt,.28,1.34);
+  const angle=T.MathUtils.clamp(Math.atan2(baseHeight,baseDistance)+tilt,.1,1.34);
   const radius=Math.hypot(baseDistance,baseHeight)*zoom*portrait;
   const dist=Math.cos(angle)*radius,up=Math.sin(angle)*radius;
   const targetX=follow.x-Math.sin(yaw)*1.8,targetZ=follow.z-Math.cos(yaw)*1.8;
@@ -615,6 +617,13 @@ function camera(dt){
  updateNavigation();
  bubbles.update();
 }
+// Часы в углу: солнце днём, луна ночью.
+let clockText='';
+function updateClock(){
+ if(!day?.enabled)return;
+ const text=(day.night>.5?'☾ ':'☀ ')+day.clock();
+ if(text!==clockText){clockText=text;const el=$('clock');el.textContent=text;el.hidden=false;}
+}
 function animate(t){
  const dt=Math.min(.1,(t-prev)/1000);prev=t;time+=dt;
  if(state==='play'){
@@ -627,6 +636,8 @@ function animate(t){
  if(state==='dialog'&&talking&&typed<(beats[beat]?.[1]?.length??0)){typed+=dt*48;renderBeat();}
  fx.update(dt);
  camera(dt);
+ day.update(dt,time,state==='intro'?'intro':state==='cover'?'cover':interiors.room?'room':state==='play'?'play':'still');
+ updateClock(time);
  if(world.accelerated||t-lastDraw>76){world.draw(time,state==='intro'?intro.beam:power,state==='intro'&&intro.dark);lastDraw=t;}
  requestAnimationFrame(animate);
 }
@@ -682,7 +693,7 @@ view.addEventListener('pointermove',e=>{
   yawTarget-=(e.clientX-old.x)*.009;
   const [,distance,height]=cameraViews[cameraMode];
   const baseAngle=Math.atan2(height,distance);
-  tiltTarget=T.MathUtils.clamp(tiltTarget+(e.clientY-old.y)*.007,.28-baseAngle,1.34-baseAngle);
+  tiltTarget=T.MathUtils.clamp(tiltTarget+(e.clientY-old.y)*.007,.1-baseAngle,1.34-baseAngle);
  }
  old.x=e.clientX;old.y=e.clientY;
 });
@@ -695,7 +706,7 @@ $('menu').onclick=()=>{if(state==='play')show('pause');else if(dialogKey==='paus
 function begin(){const saved=savedGame();restart(saved);if(!saved)show('opening');}
 // Пролог: при новой игре показывается сам, с заставки его можно пересмотреть.
 function prologue(){
- state='intro';clearInput();
+ state='intro';clearInput();day.restoreBase();
  for(const id of ['overlay','hud','touch','keyboard','toast'])$(id).hidden=true;
  intro.play(()=>{$('toast').hidden=false;begin();});
 }
@@ -721,6 +732,8 @@ try{
  setAt(player,-8.2,20.1);player.root.rotation.y=Math.PI;
  setAt(mara,-6.4,15);
  interiors=createInteriors(world,{height,outsidePass:(x,z)=>pass(x,z,null)});
+ // Небо, солнце, облака и смена суток: см. daycycle.js.
+ day=createDayCycle(world);
  intro=createIntro({world,player,mara,bubbles,audio,ui:{
   show(){$('intro').hidden=false;$('intro').classList.remove('titled');this.subtitle('');},
   hide(){$('intro').hidden=true;},
@@ -732,7 +745,7 @@ try{
   go(x,z){setAt(player,x,z);follow.copy(player.root.position);snapCamera=true;},
   face(x,z){facing.set(x,0,z).normalize();player.root.rotation.y=Math.atan2(x,z);},
   interact,cast,intro:()=>intro,enter:id=>enterRoom(interiors.doors.find(d=>d.id===id)),leave:()=>leaveRoom(),get room(){return interiors.room?.id??null;},get items(){return [...interiors.got];},get hero(){const p=player.root.position;return {x:p.x,y:p.y,z:p.z};},interiors:()=>interiors,get step(){return step;},get state(){return state;},get dialog(){return dialogKey;},close:resume,puzzles:()=>puzzles,stations:()=>stations,pass:(x,z)=>pass(x,z),choose,get guard(){const g=guard.root.position;return {x:g.x,z:g.z,ry:guard.root.rotation.y,mode:guards[0].brain.mode};},
-  get guards(){return guards.map(({def,actor,brain})=>({id:def.id,x:actor.root.position.x,z:actor.root.position.z,mode:brain.mode}));},canStep:(x,z,nx,nz)=>step2(x,z,nx,nz),height,get world(){return world;}
+  get guards(){return guards.map(({def,actor,brain})=>({id:def.id,x:actor.root.position.x,z:actor.root.position.z,mode:brain.mode}));},canStep:(x,z,nx,nz)=>step2(x,z,nx,nz),height,get world(){return world;},day:()=>day
  };
  if(coarse){document.body.classList.add('touchscreen');for(const button of usedButtons)button.tabIndex=-1;}
  world.resize();addEventListener('resize',world.resize);
