@@ -304,7 +304,9 @@ export function character(scene,palette,scale=1,kind='hero'){
  let lookYaw=0,lookPitch=0,eyeYaw=0,fresh=true;
  const lastPos=new T.Vector3(),vel=new T.Vector3(),acc=new T.Vector3(),prevVel=new T.Vector3(),localAcc=new T.Vector3();
  const v=new T.Vector3(),q=new T.Quaternion(),g=new T.Vector3(),planted=new T.Vector3(),contact=new T.Vector3();
- const actor={root,eye:new T.Vector3(),stepped:false,kind};
+ // ground: своя высота пола (внутри домов), иначе рельеф острова.
+ const actor={root,eye:new T.Vector3(),stepped:false,kind,ground:null};
+ const groundAt=(x,z)=>actor.ground?actor.ground(x,z):height(x,z);
 
  actor.resetGait=()=>{
   phase=0;fresh=true;
@@ -405,10 +407,10 @@ export function character(scene,palette,scale=1,kind='hero'){
 
   // ноги: двухзвенная IK к рельефу, перекат стопы, «прилипание» в фазе опоры
   const upper=.42,lower=.405;
-  bodyShadow.place(root.position.x+.15,root.position.z-.08);
+  bodyShadow.place(root.position.x+.15,root.position.z-.08,actor.ground?0:1);
   const walking=speed>.09;
   // в прыжке ноги поднимаются вместе с телом и слегка поджимаются
-  const air=max(0,root.position.y-height(root.position.x,root.position.z));
+  const air=max(0,root.position.y-groundAt(root.position.x,root.position.z));
   const tuck=smooth(air,.02,.35);
   for(const l of limbs){
    const {leg,knee,foot,side}=l;
@@ -426,7 +428,7 @@ export function character(scene,palette,scale=1,kind='hero'){
     else if(hypot(planted.x-l.anchor.x,planted.z-l.anchor.z)>.6*scale)l.anchor.copy(planted);
     l.grounded=true;planted.copy(l.anchor);
    }else l.grounded=false;
-   planted.y=height(planted.x,planted.z)+(.105+lift+rollT*.055)*scale+air+tuck*(side===1?.16:.24)*scale;
+   planted.y=groundAt(planted.x,planted.z)+(.105+lift+rollT*.055)*scale+air+tuck*(side===1?.16:.24)*scale;
    if(!l.init){l.pos.copy(planted);l.init=true;}
    else if(l.grounded)l.pos.copy(planted);
    else l.pos.lerp(planted,1-exp(-dt*(walking?34:12)));
@@ -446,7 +448,7 @@ export function character(scene,palette,scale=1,kind='hero'){
    const swingPitch=support?0:(.5*(1-smooth(sw,0,.4))-.25*smooth(sw,.35,.85));
    foot.rotation.x=-(leg.rotation.x+bend)+(rollT*.6-strike*.26*(1-run*.5)+swingPitch)*moving;
    foot.getWorldPosition(contact);
-   l.shadow.place(contact.x,contact.z,1-lift*3.4);
+   l.shadow.place(contact.x,contact.z,actor.ground?0:1-lift*3.4);
   }
 
   // руки: противофаза ногам, сгиб в локте по типу походки, жесты

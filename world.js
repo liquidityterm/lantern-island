@@ -236,6 +236,7 @@ function cottage(scene,x,z,turn,w=4.2,d=3.6){
  windowFrame(p,-w*.29,1.58,d*.5+.11);windowFrame(p,w*.29,1.58,d*.5+.11);
  b(p,stone,0,.14,d*.5+.37,1.55,.34,.75);
  lantern(p,.76,2.24,d*.5+.43);
+ p.userData.depth=d; // по глубине дома считается, где дверь (interiors.js)
  return p;
 }
 function fence(scene,x1,z1,x2,z2){
@@ -600,7 +601,7 @@ export function createWorld(canvasParent,touch){
    for(const material of occluder.materials)material.opacity=occluder.fade;
   }
  }
- return {scene,cam,renderer,blocks,orb,occluders,clearView,sites,accelerated:Boolean(context),resize(){
+ return {scene,cam,renderer,blocks,orb,occluders,clearView,sites,houses,lights:{hemi,sun,fill},accelerated:Boolean(context),resize(){
   const w=canvasParent.clientWidth,h=canvasParent.clientHeight;
   cam.aspect=w/Math.max(1,h);cam.updateProjectionMatrix();renderer.setSize(w,h,false);
  },draw(time,power,dark=false){

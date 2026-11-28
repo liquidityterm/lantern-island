@@ -17,6 +17,7 @@ import {makeAudio} from './audio.js';
 import {recorded} from './voices.js';
 import {puzzlePanel} from './puzzles.js';
 import {createIntro} from './intro.js';
+import {createInteriors,ITEMS} from './interiors.js';
 
 const $=id=>document.getElementById(id);
 const coarse=matchMedia('(any-pointer:coarse)').matches || navigator.maxTouchPoints>0;
@@ -37,7 +38,7 @@ const searchSpots=searchSites.map(site=>({at:V(site.x,site.z),site}));
 let found=new Set(),waypoint=null;
 let world,player,mara,guard,state='cover',step=0,time=0,prev=0,quiet=false,dialogKey='',orbFlight=null,stun=0,guardTarget=0,lock=0,power=false;
 let toastUntil=0,coverTime=0,lastDraw=-Infinity,nextFoot=0,nextGull=4;
-let intro,fx,bubbles,puzzles,stations,brain,seen=new Set(),jumpY=0,jumpV=0,jumpQueued=0,navHidden=false,guardSaw=false,maraNear=false,nextCall=0,nextTwinkle=0;
+let intro,fx,bubbles,puzzles,stations,brain,interiors,outsideYaw=0,seen=new Set(),jumpY=0,jumpV=0,jumpQueued=0,navHidden=false,guardSaw=false,maraNear=false,nextCall=0,nextTwinkle=0;
 // Реплика в окне разговора показывается по фразам: beats — части текста, typed — сколько букв уже видно.
 let beats=[],beat=0,typed=0,talking=false,tailShown=false,puzzleShown=false,storyActor=null;
 // Место, над которым говорят надписи, труба и линза: ближайшая точка задания рядом с героем.
@@ -68,7 +69,7 @@ function cycleCamera(){
  tell('Камера · '+cameraViews[cameraMode][0]);
 }
 function checkpoint(){
- try{localStorage.setItem(saveKey,JSON.stringify({step,ending,found:[...found]}));}catch{}
+ try{localStorage.setItem(saveKey,JSON.stringify({step,ending,found:[...found],items:[...(interiors?.got??[])]}));}catch{}
 }
 function savedGame(){
  try{
@@ -129,6 +130,7 @@ function resume(){
 }
 function restart(saved=null){
  found=new Set(searchSites.filter(site=>Array.isArray(saved?.found)&&saved.found.includes(site.id)).map(site=>site.id));
+ leaveRoom(true);interiors.restore(Array.isArray(saved?.items)?saved.items:[]);
  player.resetGait();guard.resetGait();
  setAt(player,-8.2,20.1);player.root.rotation.y=Math.PI;facing.set(0,0,-1);
  setAt(mara,-6.4,15);mara.root.rotation.y=.18;
@@ -198,6 +200,7 @@ function show(key){
    if(step>=2&&step<17){
     const lead=document.createElement('p');lead.textContent=tasks[step][1];list.prepend(lead);
    }
+   appendFinds(list);
   }
  }else if(key==='archiveSeal'){
   // Печать открывается дисками у двери (stations.js); здесь только записки, если найдены не все.
@@ -306,8 +309,14 @@ function updateNavigation(){
  hud.hidden=true;hint.hidden=true;
  if(state!=='play'){fx.guide(time,player.root.position,null);return;}
  const p=player.root.position;
+ if(interiors.room){
+  const inside=interiors.hint(p,step);
+  if(inside){hint.textContent=(coarse?'Действие · ':'E · ')+inside;hint.hidden=false;}
+  fx.guide(time,p,null);return;
+ }
  const clue=searchSpots.find(item=>distance(item.at,p)<2.25);
- const nearby=clue?.site.label??puzzles.hint(step,p)??stations.hint(step,p)??(step===5&&nearest()===2&&seen.has('circuit')?'Сбросить плиты':spots[nearest()]?.hint);
+ const spot=nearest(),busy=spot!==-1&&typeof spotAction(spot)==='function';
+ const nearby=clue?.site.label??puzzles.hint(step,p)??stations.hint(step,p)??(step===5&&spot===2&&seen.has('circuit')?'Сбросить плиты':busy?spots[spot].hint:interiors.hint(p,step)??spots[spot]?.hint);
  if(nearby){hint.textContent=(coarse?'Действие · ':'E · ')+nearby;hint.hidden=false;}
  const goal=currentGoal();
  fx.guide(time,p,goal?.at??null);
@@ -326,6 +335,14 @@ function nearest(){
 }
 function interact(){
  if(state!=='play')return;
+ if(interiors.room){
+  const near=interiors.use(player.root.position);
+  if(!near)think(['Тут ничего нет.','Хм, пусто.'][Math.floor(Math.random()*2)]);
+  else if(near.kind==='exit')leaveRoom();
+  else if(near.kind==='item')pickUp(near.item);
+  else think(near.text);
+  return;
+ }
  const hidden=searchSpots.find(item=>distance(item.at,player.root.position)<2.25);
  if(hidden){
   const fresh=!found.has(hidden.site.id);
@@ -336,34 +353,88 @@ function interact(){
  if(puzzles.interact(step,player.root.position))return;
  if(stations.interact(step,player.root.position))return;
  const spot=nearest();
- if(spot===-1){think(['Тут пусто…','Ничего интересного.','Хм, не здесь.'][Math.floor(Math.random()*3)]);return;}
- if(step>=5){
-  if(step===11&&(spot===0||spot===6))show('northIntro');
-  else if(step>=12&&step<=16&&spot===step-5)show(spots[spot].scene);
-  else if(step===10&&spot===0)show('lockMara');
-  else if(step===10&&spot===3)show('lockTower');
-  else if(step>=8&&step<=10&&spot===step-4)show(spots[spot].scene);
-  else if(step===7&&spot===0)show('expedition');
-  else if(spot===2&&step===5){if(seen.has('circuit'))puzzles.resetTiles(player.root.position);else show('circuit');}
-  else if(spot===0&&step===6)show('reef');
-  else think(step===7?'Южный маяк ответил на сигнал.':'Здесь пока нет новых сведений.');
-  return;
- }
- if(spot>=4){think('К этой станции стоит вернуться позже.');return;}
- if(spot===0&&step===1){show('casebook');return;}
- if(spot===0&&step>0){think(step===4?'Мара смотрит, как лодки входят в бухту.':'Мара ждёт новостей у причала.');return;}
- if(spot===1&&step!==1){think(step===0?'Сначала поговори с Марой.':'Ключ от башни уже у тебя.');return;}
- if(spot===2&&step>2){think('Ретранслятор работает.');return;}
- if(spot===3&&step===4){show('south');return;}
- show(spot===2&&step<2?'relayEarly':spot===3&&step<3?'towerEarly':spots[spot].scene);audio.fx('dialog');
+ const action=spot===-1?null:spotAction(spot);
+ if(typeof action==='function'){action();return;}
+ // У места задания сейчас нет нового: если рядом дверь, заходим в здание.
+ const door=interiors.doorNear(player.root.position);
+ if(door){enterRoom(door);return;}
+ if(action){think(action.idle);return;}
+ think(['Тут пусто…','Ничего интересного.','Хм, не здесь.'][Math.floor(Math.random()*3)]);
 }
-function pass(x,z){
+// Что сделать у места задания на текущем шаге: функция (сцена) или {idle:'реплика'}, если нового нет.
+function spotAction(spot){
+ if(step>=5){
+  if(step===11&&(spot===0||spot===6))return ()=>show('northIntro');
+  if(step>=12&&step<=16&&spot===step-5)return ()=>show(spots[spot].scene);
+  if(step===10&&spot===0)return ()=>show('lockMara');
+  if(step===10&&spot===3)return ()=>show('lockTower');
+  if(step>=8&&step<=10&&spot===step-4)return ()=>show(spots[spot].scene);
+  if(step===7&&spot===0)return ()=>show('expedition');
+  if(spot===2&&step===5)return ()=>{if(seen.has('circuit'))puzzles.resetTiles(player.root.position);else show('circuit');};
+  if(spot===0&&step===6)return ()=>show('reef');
+  return {idle:step===7?'Южный маяк ответил на сигнал.':'Здесь пока нет новых сведений.'};
+ }
+ if(spot>=4)return {idle:'К этой станции стоит вернуться позже.'};
+ if(spot===0&&step===1)return ()=>show('casebook');
+ if(spot===0&&step>0)return {idle:step===4?'Мара смотрит, как лодки входят в бухту.':'Мара ждёт новостей у причала.'};
+ if(spot===1&&step!==1)return {idle:step===0?'Сначала поговори с Марой.':'Ключ от башни уже у тебя.'};
+ if(spot===2&&step>2)return {idle:'Ретранслятор работает.'};
+ if(spot===3&&step===4)return ()=>show('south');
+ return ()=>{show(spot===2&&step<2?'relayEarly':spot===3&&step<3?'towerEarly':spots[spot].scene);audio.fx('dialog');};
+}
+// ── Дома и здания ────────────────────────────────────────────────────
+const fadeEl=document.createElement('div');
+fadeEl.style.cssText='position:fixed;inset:0;background:#0b0806;opacity:0;pointer-events:none;z-index:3';
+document.body.append(fadeEl);
+function fadeIn(){
+ fadeEl.style.transition='none';fadeEl.style.opacity='1';void fadeEl.offsetWidth;
+ fadeEl.style.transition='opacity .55s ease-out';fadeEl.style.opacity='0';
+}
+function placeHero(at){
+ player.root.position.set(at.x,at.y??height(at.x,at.z),at.z);player.root.rotation.y=at.ry;
+ facing.set(Math.sin(at.ry),0,Math.cos(at.ry));player.resetGait();
+ jumpY=jumpV=jumpQueued=0;orbFlight=null;world.orb.visible=false;
+ follow.copy(player.root.position);snapCamera=true;clearInput();
+}
+function enterRoom(door){
+ if(!door.open(step)){think(door.locked);audio.fx('wrong');return;}
+ outsideYaw=yawTarget;
+ const at=interiors.enter(door);
+ player.ground=()=>at.y;
+ placeHero(at);yaw=yawTarget=0;tilt=tiltTarget=0;
+ fadeIn();audio.fx('door');bubbles.say(player,door.label,2.2);
+}
+function leaveRoom(silent=false){
+ if(!interiors.room)return;
+ const at=interiors.exit();player.ground=null;
+ if(silent||!at)return;
+ placeHero(at);yaw=yawTarget=outsideYaw;
+ fadeIn();audio.fx('door');
+}
+const perk=kind=>[...interiors.got].some(id=>ITEMS[id].perk===kind);
+function pickUp(item){
+ const info=ITEMS[item.id];
+ interiors.take(item.id);checkpoint();
+ const at=item.g.getWorldPosition(new T.Vector3());
+ audio.fx('find');flash();fx.burst(at.x,at.y+.2,at.z,0xffe7a0,30,2.6);
+ bubbles.say(player,info.name+'!',2.4);
+ tell(info.text+' · Находки: '+interiors.got.size+' из '+Object.keys(ITEMS).length);toastUntil=time+4;
+}
+function appendFinds(list){
+ const card=document.createElement('details'),title=document.createElement('summary'),copy=document.createElement('p');
+ const all=Object.keys(ITEMS),have=all.filter(id=>interiors.got.has(id));
+ title.textContent='Находки в домах · '+have.length+' из '+all.length;
+ copy.textContent=have.length?have.map(id=>ITEMS[id].name+': '+ITEMS[id].text).join(' '):'Загляни в дома: двери открываются клавишей E.';
+ card.append(title,copy);list.append(card);
+}
+function pass(x,z,actor=player){
+ if(actor===player&&interiors.room)return interiors.pass(x,z);
  return coast(x,z)<.949&&!world.blocks.some(b=>Math.hypot(x-b.x,z-b.z)<b.r+.19);
 }
 function move(actor,dx,dz){
  const {x,z}=actor.root.position;
- const nx=pass(x+dx,z)?x+dx:x;
- const nz=pass(nx,z+dz)?z+dz:z;
+ const nx=pass(x+dx,z,actor)?x+dx:x;
+ const nz=pass(nx,z+dz,actor)?z+dz:z;
  setAt(actor,nx,nz);
  return Math.hypot(nx-x,nz-z);
 }
@@ -374,6 +445,7 @@ function turn(actor,dx,dz,dt){
 }
 function cast(){
  if(state!=='play'||orbFlight)return;
+ if(interiors.room){think('Тут тесно для шара.');return;}
  const p=player.root.position;
  world.orb.position.set(p.x+facing.x*.58,p.y+1.03,p.z+facing.z*.58);
  const aim=puzzles.aim(p,facing);
@@ -384,7 +456,7 @@ function flight(dt){
  if(!orbFlight)return;
  const o=world.orb.position,p=player.root.position;
  orbFlight.age+=dt;
- if(orbFlight.age>.64&&!orbFlight.back){
+ if(orbFlight.age>(perk('orb')?.95:.64)&&!orbFlight.back){
   // шар развернулся в воздухе и звякнул: сторож услышит и пойдёт проверить
   orbFlight.back=true;brain.noise(o.x,o.z,9);fx.burst(o.x,o.y,o.z,0x9dffe0,8,1.4);
  }
@@ -408,13 +480,16 @@ function flight(dt){
   bubbles.say(guard,'Ох… звёздочки…',2.4);
  }
 }
+const far=new T.Vector3(1e4,0,1e4);
 function patrol(dt,sneaking,running){
  if(stun>0){
   stun-=dt;
   if(stun>0&&Math.random()<dt*7){const g=guard.root.position,a=time*4;fx.spark({x:g.x+Math.cos(a)*.35,y:g.y+2.05,z:g.z+Math.sin(a)*.35},0xfff0a0);}
  }
  const p=player.root.position;
- const seen=brain.update(dt,time,p,{sneaking,running,stunned:stun>0,eye:player.eye});
+ // Внутри дома сторож героя не видит и не слышит.
+ const inside=Boolean(interiors.room);
+ const seen=brain.update(dt,time,inside?far:p,{sneaking,running,stunned:stun>0,eye:inside?far:player.eye});
  const status=$('stealth');
  const label=seen.hidden?'🌾 В укрытии':seen.mode==='chase'?'❗ Погоня! Беги или спрячься':seen.mode==='search'||seen.mode==='investigate'?'❓ Сторож ищет':seen.suspicion>.05?'👁 Сторож что-то заметил':'';
  status.textContent=label;status.hidden=!label||distance(guard.root.position,p)>16;
@@ -436,34 +511,35 @@ function update(dt){
  let travel=0;
  if(len>.095){
   const dx=(-forward.z*x-forward.x*y)/len,dz=(forward.x*x-forward.z*y)/len;
-  const speed=(sneaking?2.13:4.7)*Math.min(1,len);
+  const speed=(sneaking?(perk('sneak')?2.9:2.13):(perk('run')?5.5:4.7))*Math.min(1,len);
   travel=move(player,dx*speed*dt,dz*speed*dt);
   turn(player,dx,dz,dt);facing.set(dx,0,dz);
  }
  const p=player.root.position;
  jumpQueued=Math.max(0,jumpQueued-dt);
  if(jumpQueued>0&&jumpY<=0){
-  jumpQueued=0;jumpV=5.6;audio.fx('jump');fx.dust(p.x,p.z,surface(p.x,p.z),.8);
+  jumpQueued=0;jumpV=perk('jump')?7:5.6;audio.fx('jump');if(!interiors.room)fx.dust(p.x,p.z,surface(p.x,p.z),.8);
  }
  if(jumpY>0||jumpV>0){
   jumpV-=17*dt;jumpY+=jumpV*dt;
   if(jumpY<=0){
-   jumpY=0;const ground=surface(p.x,p.z);
-   fx.land(p.x,p.z,ground);audio.fx('land');fx.shake(.16);jumpV=0;
+   jumpY=0;const ground=interiors.room?interiors.floorSound():surface(p.x,p.z);
+   if(!interiors.room)fx.land(p.x,p.z,ground);audio.fx('land');fx.shake(.16);jumpV=0;
   }
  }
- p.y=height(p.x,p.z)+jumpY;
- puzzles.update(dt,time,step,p,jumpY<=0);
- stations.update(dt,time,step,p,jumpY<=0);
+ const indoors=Boolean(interiors.room);
+ p.y=(indoors?interiors.floor():height(p.x,p.z))+jumpY;
+ if(!indoors){puzzles.update(dt,time,step,p,jumpY<=0);stations.update(dt,time,step,p,jumpY<=0);}
  poseHeroes(dt,travel,sneaking);
  if(player.stepped&&time>=nextFoot){
-  const ground=surface(p.x,p.z);audio.fx(ground);nextFoot=time+.12;
-  if(!sneaking&&travel/dt>3.2)fx.dust(p.x,p.z,ground,1);
+  const ground=indoors?interiors.floorSound():surface(p.x,p.z);audio.fx(ground);nextFoot=time+.12;
+  if(indoors){}
+  else if(!sneaking&&travel/dt>3.2)fx.dust(p.x,p.z,ground,1);
   else if(ground==='sand')fx.dust(p.x,p.z,ground,.5);
  }
  ambient(dt);
  if(time>=nextGull){audio.fx('gull');nextGull=time+10+Math.random()*11;}
- audio.shore(T.MathUtils.smoothstep(coast(player.root.position.x,player.root.position.z),.52,.93));
+ audio.shore(indoors?0:T.MathUtils.smoothstep(coast(player.root.position.x,player.root.position.z),.52,.93));
  lock=Math.max(0,lock-dt);flight(dt);patrol(dt,sneaking,!sneaking&&travel/dt>3.2&&jumpY<=0);
  if(time>toastUntil)$('toast').textContent='';
 }
@@ -497,7 +573,8 @@ function camera(dt){
   const f=snapCamera?1:1-Math.exp(-dt*10),portrait=cam.aspect<1?1.19:1;
   yaw+=(yawTarget-yaw)*f;zoom+=(zoomTarget-zoom)*f;
   tilt+=(tiltTarget-tilt)*f;
-  const [,baseDistance,baseHeight]=cameraViews[cameraMode];
+  // В доме камера ближе и круче смотрит сверху.
+  const [,baseDistance,baseHeight]=interiors.room?['',6.4,8.6]:cameraViews[cameraMode];
   const angle=T.MathUtils.clamp(Math.atan2(baseHeight,baseDistance)+tilt,.28,1.34);
   const radius=Math.hypot(baseDistance,baseHeight)*zoom*portrait;
   const dist=Math.cos(angle)*radius,up=Math.sin(angle)*radius;
@@ -507,7 +584,8 @@ function camera(dt){
   fx.applyShake(cam,dt);
  }
  cam.getWorldDirection(forward);forward.y=0;forward.normalize();
- world.clearView(state==='cover'?null:player.root.position,dt);
+ world.clearView(state==='cover'||interiors.room?null:player.root.position,dt);
+ interiors.update(dt,time,cam,player,step);
  updateNavigation();
  bubbles.update();
 }
@@ -615,12 +693,13 @@ try{
   subtitle(text){const el=$('intro-sub');el.classList.toggle('on',!!text);if(text)el.textContent=text;},
   title(on){$('intro').classList.toggle('titled',on);}
  }});
+  interiors=createInteriors(world,{height,outsidePass:(x,z)=>pass(x,z,null)});
  brain=createGuardBrain(world.scene,{guard,path,blocks:world.blocks,move,turn,fx,audio,say:(text,kind)=>bubbles.say(guard,text,2.2,kind)});
  // Для автотестов: ?debug открывает доступ к телепорту и действиям.
  if(new URLSearchParams(location.search).has('debug'))window.__game={
   go(x,z){setAt(player,x,z);follow.copy(player.root.position);snapCamera=true;},
   face(x,z){facing.set(x,0,z).normalize();player.root.rotation.y=Math.atan2(x,z);},
-  interact,cast,intro:()=>intro,get step(){return step;},get state(){return state;},get dialog(){return dialogKey;},close:resume,puzzles:()=>puzzles,stations:()=>stations,pass:(x,z)=>pass(x,z),choose,get guard(){const g=guard.root.position;return {x:g.x,z:g.z,ry:guard.root.rotation.y,mode:brain.mode};}
+  interact,cast,intro:()=>intro,enter:id=>enterRoom(interiors.doors.find(d=>d.id===id)),leave:()=>leaveRoom(),get room(){return interiors.room?.id??null;},get items(){return [...interiors.got];},get hero(){const p=player.root.position;return {x:p.x,y:p.y,z:p.z};},interiors:()=>interiors,get step(){return step;},get state(){return state;},get dialog(){return dialogKey;},close:resume,puzzles:()=>puzzles,stations:()=>stations,pass:(x,z)=>pass(x,z),choose,get guard(){const g=guard.root.position;return {x:g.x,z:g.z,ry:guard.root.rotation.y,mode:brain.mode};}
  };
  if(coarse){document.body.classList.add('touchscreen');for(const button of usedButtons)button.tabIndex=-1;}
  world.resize();addEventListener('resize',world.resize);

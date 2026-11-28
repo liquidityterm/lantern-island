@@ -110,6 +110,8 @@ export function makeAudio(recorded={}){
    // пролог: раскат грома и зов маяка (низкий хор с биениями)
    if(kind==='thunder'){noiseSource(t,2.8,.5,180,'lowpass');noiseSource(t+.05,.5,.25,900,'lowpass');oscillator(46,t,2.4,.12,master,'sine',30);}
    if(kind==='call')[45,52,57,60].forEach((n,i)=>{oscillator(hz(n),t+i*.18,3.6,.05,master,'sine');oscillator(hz(n)*1.012,t+i*.18,3.6,.04,master,'sine');});
+   // дверь: скрип петель и глухой стук
+   if(kind==='door'){oscillator(190,t,.32,.035,master,'sawtooth',120);oscillator(260,t+.08,.22,.02,master,'triangle',170);noiseSource(t+.3,.16,.16,380,'lowpass');oscillator(70,t+.3,.18,.09,master,'sine',45);}
    if(kind==='blip')oscillator(660,t,.07,.03,master,'sine',720);
    if(kind==='alert'){oscillator(520,t,.12,.09,master,'square',780);oscillator(780,t+.13,.18,.07,master,'square',620);}
    if(kind==='orb'){oscillator(380,t,.38,.14,master,'sine',1240);noiseSource(t,.26,.095,1800,'bandpass');}
