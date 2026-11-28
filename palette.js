@@ -3,7 +3,7 @@ import * as T from './vendor/three.module.min.js';
 // Цветовые гаммы острова. Тема выбирается параметром адреса ?theme=… (для сравнения),
 // иначе берётся DEFAULT_THEME. Каждая тема задаёт небо, свет, воду и то, во что
 // перекрашивается вся «зелень» (трава, листья, мох, кусты из locations.js).
-export const DEFAULT_THEME='classic';
+export const DEFAULT_THEME='sunset';
 
 // hue — новый оттенок в градусах, spread — насколько сохранять разброс исходных оттенков,
 // sat/light — множители насыщенности и яркости.
