@@ -78,3 +78,4 @@
 #intro-skip{pointer-events:auto;position:absolute;right:max(16px,env(safe-area-inset-right));top:calc(9vh + 12px);padding:9px 16px;border-radius:30px;background:#0b1214cc;border:1px solid #e9c77a;color:#ffe3a6;font-weight:600;font-size:14px}
 #intro-skip:hover{background:#3d3522}
 .cover button.ghost{margin-top:10px;background:none;border:1px solid #e9c77a88;color:#f3dca4;padding:9px 16px;border-radius:30px;font-size:14px;width:auto}
+@media(orientation:portrait){#intro::before,#intro::after{height:5vh}#intro-sub{bottom:calc(5vh + 14px)}#intro-skip{top:calc(5vh + 10px)}}

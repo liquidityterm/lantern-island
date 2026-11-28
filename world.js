@@ -107,7 +107,7 @@ function terrain(scene,accelerated){
  const ground=new T.Mesh(g,material);ground.receiveShadow=true;scene.add(ground);
 }
 function water(scene){
- const u={time:{value:0},lightDir:{value:new T.Vector3(-37,28,20).normalize()}};
+ const u={time:{value:0},storm:{value:0},lightDir:{value:new T.Vector3(-37,28,20).normalize()}};
  for(const [key,rgb] of Object.entries(waterColors))u[key]={value:new T.Vector3(...rgb)};
  const surface=`
  float coastAt(vec2 q){
@@ -121,12 +121,17 @@ function water(scene){
   return .46+sin(q.x*.19)*.42+cos(q.y*.17)*.37+sin((q.x+q.y)*.26)*.18
    +1.2*exp(-dot(r,r)/100.)-.48*exp(-dot(s,s)/65.)-3.75*smoothstep(.92,1.065,coast);
  }
+ uniform float storm;
+ // Шторм (пролог): длинные высокие волны поверх обычной ряби; в игре storm=0.
+ float stormWave(vec2 q,float t){
+  return storm*(.42*sin(dot(q,vec2(.19,.31))+t*1.05)+.24*sin(dot(q,vec2(-.34,.17))-t*1.37)+.11*sin(dot(q,vec2(.63,-.47))+t*2.2));
+ }
  float swell(vec2 q,float d,float t){
   float coastMix=1.-smoothstep(1.03,1.18,d);
   float a=d*165.+t*2.3+.7*sin(q.x*.16+q.y*.19);
   float crest=pow(.5+.5*cos(a),3.)-.32;
   float ocean=.105*sin(dot(q,vec2(.51,.66))+t*1.51)+.062*sin(dot(q,vec2(-.88,.27))-t*1.87);
-  return mix(ocean,crest*.28,coastMix)*smoothstep(.925,.98,d);
+  return mix(ocean+stormWave(q,t),crest*.28,coastMix)*smoothstep(.925,.98,d);
  }
  `;
  const m=new T.ShaderMaterial({uniforms:u,transparent:true,depthWrite:false,vertexShader:`
@@ -160,6 +165,11 @@ function water(scene){
  float slopeZ=(swell(q+dz,coastAt(q+dz),time)-h)/.17;
  float fineX=sin(dot(q,vec2(5.4,2.6))+time*3.7),fineZ=sin(dot(q,vec2(-1.9,7.5))-time*4.2);
  vec3 n=normalize(vec3(-slopeX+.031*fineX*ripple,1.,-slopeZ+.026*fineZ*ripple));
+ if(storm>0.){
+  // в шторм поверхность рваная: шумовая рябь вместо ровных полос
+  float n1=noise(q*1.3+vec2(time*.7,time*.4)),n2=noise(q*1.3+vec2(.4,time*.7)+5.);
+  n=normalize(n+storm*vec3((n1-.5)*.9,0.,(n2-.5)*.9));
+ }
  float fres=.025+.975*pow(1.-max(dot(n,v),0.),5.);
  // A short light path leaves the actual terrain visible through the surface.
  float pathLength=depth/max(.52,v.y);
@@ -175,6 +185,11 @@ function water(scene){
  float trail=pow(.5+.5*cos(phase-1.25),4.);
  float surf=smoothstep(.018,.15,depth)*(1.-smoothstep(.47,1.32,depth));
  float foamMix=surf*clamp(crest*smoothstep(.23,.64,broken)+.54*trail*smoothstep(.52,.79,broken),0.,1.);
+ if(storm>0.){
+  // белые барашки на гребнях высоких волн
+  float cap=smoothstep(.28,.62,stormWave(q,time)/max(storm,.01))*smoothstep(.45,.8,noise(q*.8+vec2(time*.35,-time*.2)));
+  foamMix=max(foamMix,storm*cap*smoothstep(.93,1.,d));
+ }
  float highlight=pow(max(dot(n,normalize(v+lightDir)),0.),110.);
  rgb=mix(rgb,foam,foamMix*.94)+highlight*shine;
  float outside=step(87.,abs(q.x))+step(69.5,abs(q.y+24.));
@@ -608,7 +623,7 @@ export function createWorld(canvasParent,touch){
    for(const material of occluder.materials)material.opacity=occluder.fade;
   }
  }
- return {scene,cam,renderer,blocks,orb,occluders,clearView,sites,props,houses,lights:{hemi,sun,fill},accelerated:Boolean(context),resize(){
+ return {scene,cam,renderer,tower,water:waterUniforms,post:null,blocks,orb,occluders,clearView,sites,props,houses,lights:{hemi,sun,fill},accelerated:Boolean(context),resize(){
   const w=canvasParent.clientWidth,h=canvasParent.clientHeight;
   cam.aspect=w/Math.max(1,h);cam.updateProjectionMatrix();renderer.setSize(w,h,false);
  },draw(time,power,dark=false){
@@ -617,6 +632,6 @@ export function createWorld(canvasParent,touch){
   tower.glowLight.intensity=dark?0:power?42:8+Math.max(0,sin(time*2.1))*11;
   tower.lens.material.emissiveIntensity=dark?.1:power?3.7:.8+Math.max(0,sin(time*2.1))*.9;
   sites.update(time,power);props.update(time);ring.rotation.y=time*2;motes.position.set(sin(time*.24)*1.3,sin(time*.38)*.32,cos(time*.21)*.6);
-  renderer.render(scene,cam);
+  if(this.post)this.post(scene,cam,time);else renderer.render(scene,cam);
  }};
 }
