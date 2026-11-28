@@ -600,7 +600,7 @@ export function createWorld(canvasParent,touch){
    for(const material of occluder.materials)material.opacity=occluder.fade;
   }
  }
- return {scene,cam,renderer,blocks,orb,occluders,clearView,accelerated:Boolean(context),resize(){
+ return {scene,cam,renderer,blocks,orb,occluders,clearView,sites,accelerated:Boolean(context),resize(){
   const w=canvasParent.clientWidth,h=canvasParent.clientHeight;
   cam.aspect=w/Math.max(1,h);cam.updateProjectionMatrix();renderer.setSize(w,h,false);
  },draw(time,power){

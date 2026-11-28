@@ -99,6 +99,14 @@ export function makeAudio(recorded={}){
    if(kind==='land'){noiseSource(t,.22,.2,520,'lowpass');oscillator(80,t,.2,.1,master,'sine',45);}
    if(kind==='find')[76,81,84,88].forEach((n,i)=>{oscillator(hz(n),t+i*.07,.7,.07,master,'sine');oscillator(hz(n+12),t+i*.07,.3,.02,master,'triangle');});
    if(kind==='solve')[67,71,74,79,83].forEach((n,i)=>oscillator(hz(n),t+i*.09,1.1,.09,master,'triangle'));
+   if(kind==='click'){oscillator(330,t,.09,.09,master,'square',220);noiseSource(t,.05,.08,2400,'bandpass');oscillator(hz(79),t+.02,.35,.05,master,'sine');}
+   if(kind==='turn'){noiseSource(t,.18,.1,1500,'bandpass');oscillator(180,t,.16,.06,master,'triangle',260);}
+   if(kind==='wrong'){oscillator(hz(50),t,.6,.1,master,'sawtooth',hz(47));oscillator(hz(51),t,.6,.06,master,'sawtooth',hz(48));}
+   if(/^bell\d$/.test(kind)){
+    // колокол: основной тон и негармоничные обертоны, долгое затухание
+    const n=[60,62,65,67,69,72][Number(kind[4])],f=hz(n);
+    oscillator(f,t,3.2,.16,master,'sine');oscillator(f*2.01,t,1.8,.06,master,'sine');oscillator(f*2.76,t,1.1,.04,master,'sine');oscillator(f*.5,t,2.4,.05,master,'sine');
+   }
    if(kind==='blip')oscillator(660,t,.07,.03,master,'sine',720);
    if(kind==='alert'){oscillator(520,t,.12,.09,master,'square',780);oscillator(780,t+.13,.18,.07,master,'square',620);}
    if(kind==='orb'){oscillator(380,t,.38,.14,master,'sine',1240);noiseSource(t,.26,.095,1800,'bandpass');}

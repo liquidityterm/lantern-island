@@ -121,7 +121,7 @@ export function questSites(scene,{height,maps={},accelerated=true}){
   if(!glows.has(key))glows.set(key,new T.MeshStandardMaterial({color,emissive:color,emissiveIntensity:intensity,roughness:.3}));
   return glows.get(key);
  };
- const blocks=[], animated=[];
+ const blocks=[], animated=[], bells=[], mirrors=[];
  const light=(f,color,intensity,distance,x,y,z)=>{
   const l=new T.PointLight(color,intensity,distance,2);l.position.copy(f.world(x,y,z));scene.add(l);return l;
  };
@@ -327,7 +327,12 @@ export function questSites(scene,{height,maps={},accelerated=true}){
    f.box(M.metal,x,3.17,0,.07,.12,.07,{c:0x2d2d2d});
    const b=single(scene,f,G.bell,bronze,x,3.15,0,s,s*1.25,s);b.mesh.position.y=-s*1.25;
    const clapper=new T.Mesh(G.ball,inner);clapper.position.y=-s*1.05;clapper.scale.setScalar(s*.13);b.pivot.add(clapper);
-   animated.push(t=>{b.pivot.rotation.x=sin(t*1.3+i*1.7)*.08+sin(t*.43+i)*.05;b.pivot.rotation.z=sin(t*.9+i*2.3)*.03;});
+   // swing — раскачка после удара шаром, затухает за пару секунд
+   const bell={swing:0,hit:0,world:f.world(x,3.15-s*.9,0)};bells.push(bell);
+   animated.push(t=>{
+    const kick=bell.swing*Math.exp(-(t-bell.hit)*1.6)*sin((t-bell.hit)*7.5);
+    b.pivot.rotation.x=sin(t*1.3+i*1.7)*.08+sin(t*.43+i)*.05+kick;b.pivot.rotation.z=sin(t*.9+i*2.3)*.03;
+   });
   });
   // Плита с надписью перед звонницей.
   f.box(M.stone,0,.35,1.9,1.5,.7,.5,{c:0x8d866f});
@@ -370,7 +375,9 @@ export function questSites(scene,{height,maps={},accelerated=true}){
    m.box(M.stone,0,.2,0,.7,.4,.5,{c:0x8a857a});
    for(const s of [-1,1])m.box(M.metal,s*.62,1.35,0,.09,2.1,.12,{c:0xc9a24a});
    m.box(M.metal,0,2.4,0,1.33,.1,.14,{c:0xc9a24a});m.box(M.metal,0,.38,0,1.33,.08,.14,{c:0xc9a24a});
-   m.box(M.mirror,0,1.39,.02,1.12,1.95,.04,{shadow:false,rx:.06});
+   // Стекло — отдельный меш: его поворачивает игрок в головоломке с лучом (worldPuzzles.js).
+   const glass=single(scene,m,G.box,M.mirror,0,1.39,.02,1.12,1.95,.04);glass.mesh.castShadow=false;
+   mirrors.push({pivot:glass.pivot,world:m.world(0,1.39,0),turn});
    m.ball(M.metal,0,2.55,0,.09,.09,.09,{c:0xc9a24a});
   }
   // Рычаг, зажатый замком, рядом со столом.
@@ -576,5 +583,6 @@ export function questSites(scene,{height,maps={},accelerated=true}){
  }
 
  k.flush();
- return {blocks,update(time,power){for(const fn of animated)fn(time,power);}};
+ return {blocks,bells,mirrors,update(time,power){for(const fn of animated)fn(time,power);},
+  ringBell(i,time){bells[i].swing=.45;bells[i].hit=time;}};
 }

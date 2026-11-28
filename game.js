@@ -8,6 +8,7 @@ import * as T from './vendor/three.module.min.js';
 import {createWorld,character,setAt,height,coast,pathDistance} from './world.js';
 import {createFx} from './fx.js';
 import {createBubbles} from './bubbles.js';
+import {createPuzzles} from './worldPuzzles.js';
 import {story,tasks} from './story.js';
 import {makeAudio} from './audio.js';
 import {recorded} from './voices.js';
@@ -24,7 +25,7 @@ const spots=[
  {at:V(14,2),label:'Ретранслятор',hint:'Осмотреть ретранслятор',scene:'tune'},
  {at:V(7,-18.8),label:'Маяк',hint:'Подойти к двери',scene:'tower'},
  {at:V(-38,-9.5),label:'Каменные колокола',hint:'Осмотреть колокола',scene:'bells'},
- {at:V(38,-9.5),label:'Восточная станция',hint:'Осмотреть шахматный замок',scene:'mirrors'},
+ {at:V(38,-9.5),label:'Восточная станция',hint:'Осмотреть станцию',scene:'mirrors'},
  {at:V(30,-18.5),label:'Переговорная труба',hint:'Осмотреть замок',scene:'lock'}
 ];
 spots.push(...northernStops.map(([x,z,label,scene])=>({at:V(x,z),label,hint:'Осмотреть: '+label,scene})));
@@ -32,7 +33,7 @@ const searchSpots=searchSites.map(site=>({at:V(site.x,site.z),site}));
 let found=new Set(),waypoint=null;
 let world,player,mara,guard,state='cover',step=0,time=0,prev=0,quiet=false,dialogKey='',orbFlight=null,stun=0,guardTarget=0,lock=0,power=false;
 let toastUntil=0,coverTime=0,lastDraw=-Infinity,nextFoot=0,nextGull=4;
-let fx,bubbles,jumpY=0,jumpV=0,jumpQueued=0,navHidden=false,guardSaw=false,maraNear=false,nextCall=0,nextTwinkle=0;
+let fx,bubbles,puzzles,seen=new Set(),jumpY=0,jumpV=0,jumpQueued=0,navHidden=false,guardSaw=false,maraNear=false,nextCall=0,nextTwinkle=0;
 // Реплика в окне разговора показывается по фразам: beats — части текста, typed — сколько букв уже видно.
 let beats=[],beat=0,typed=0,talking=false,tailShown=false,puzzleShown=false;
 const maraLines=['','Архив на западе. Ищи там журнал!','У ретранслятора сторож. Крадись!','Маяк на севере. Слушай голоса!','Лодки дома. Спасибо, Рен!','Сигнальная станция на востоке.','Подходи, карта прилива у меня!','Подходи, есть новости!','Колокола на западном мысе.','Шахматный замок на востоке.','Код? Спроси меня про лодки.','Север ждёт. Пойдём?'];
@@ -87,6 +88,13 @@ function celebrate(){
  audio.fx('solve');flash();
  const p=player.root.position;fx.burst(p.x,p.y+1.2,p.z,0xffe08a,40,4);
 }
+// Головоломка в мире решена: праздник, потом следующий шаг сюжета.
+function solvedInWorld(kind){
+ celebrate();bubbles.say(player,'Получилось!',2);
+ const next={tiles:'level3',bells:'expeditionEast',mirrors:'expeditionNorth'}[kind];
+ setTimeout(()=>{if(state==='play')choose(next);else pendingSolve=next;},1100);
+}
+let pendingSolve='';
 function surface(x,z){
  if(z>21&&Math.abs(x+8)<1.5)return 'wood';
  if(coast(x,z)>.88)return 'sand';
@@ -98,6 +106,7 @@ function releaseStick(){
 }
 function clearInput(){keys.clear();drags.clear();releaseStick();}
 function resume(){
+ if(pendingSolve){const next=pendingSolve;pendingSolve='';state='play';choose(next);return;}
  audio.stopVoice();state='play';dialogKey='';talking=false;$('dialog').classList.remove('talk');$('overlay').hidden=true;$('dialog').hidden=true;$('cover').hidden=true;
  $('hud').hidden=false;$('touch').hidden=false;$('keyboard').hidden=false;clearInput();
 }
@@ -116,7 +125,7 @@ function restart(saved=null){
  if(saved?.step===7||saved?.step===8)setAt(player,-8.2,18);
  if(saved?.step>=9&&saved.step<=11){const previous=spots[saved.step-5].at;setAt(player,previous.x,previous.z);}
  if(saved?.step>=12){const previous=spots[saved.step-6].at;setAt(player,previous.x,previous.z);}
- follow.copy(player.root.position);snapCamera=true;setGoal(saved?.step??0);checkpoint();resume();
+ follow.copy(player.root.position);snapCamera=true;setGoal(saved?.step??0);puzzles.restore(step);seen.clear();checkpoint();resume();
  if(saved?.step===4&&['light','voice'].includes(ending))show(ending);
  if(saved?.step===7)show('voyage');
  if(saved?.step===11)show('reunion');
@@ -144,7 +153,7 @@ function choose(action){
  else show(action);
 }
 function show(key){
- const card=story[key];state='dialog';dialogKey=key;clearInput();
+ const card=story[key];seen.add(key);state='dialog';dialogKey=key;clearInput();
  $('overlay').hidden=false;$('cover').hidden=true;$('dialog').hidden=false;
  $('touch').hidden=true;$('keyboard').hidden=true;
  $('speaker').textContent=card.speaker;$('dialog-title').textContent=card.title;
@@ -258,7 +267,7 @@ function updateNavigation(){
  if(state!=='play'){fx.guide(time,player.root.position,null);return;}
  const p=player.root.position;
  const clue=searchSpots.find(item=>distance(item.at,p)<2.25);
- const nearby=clue?.site.label??spots[nearest()]?.hint;
+ const nearby=clue?.site.label??puzzles.hint(step,p)??(step===5&&nearest()===2&&seen.has('circuit')?'Сбросить плиты':spots[nearest()]?.hint);
  if(nearby){hint.textContent=(coarse?'Действие · ':'E · ')+nearby;hint.hidden=false;}
  const goal=currentGoal();
  fx.guide(time,p,goal?.at??null);
@@ -284,6 +293,7 @@ function interact(){
   if(fresh){audio.fx('find');flash();fx.burst(hidden.at.x,height(hidden.at.x,hidden.at.z)+.6,hidden.at.z,0xffe7a0,36,3.6);}
   show(hidden.site.id);return;
  }
+ if(puzzles.interact(step,player.root.position))return;
  const spot=nearest();
  if(spot===-1){think(['Тут пусто…','Ничего интересного.','Хм, не здесь.'][Math.floor(Math.random()*3)]);return;}
  if(step>=5){
@@ -293,7 +303,7 @@ function interact(){
   else if(step===10&&spot===3)show('lockTower');
   else if(step>=8&&step<=10&&spot===step-4)show(spots[spot].scene);
   else if(step===7&&spot===0)show('expedition');
-  else if(spot===2&&step===5)show('circuit');
+  else if(spot===2&&step===5){if(seen.has('circuit'))puzzles.resetTiles(player.root.position);else show('circuit');}
   else if(spot===0&&step===6)show('reef');
   else think(step===7?'Южный маяк ответил на сигнал.':'Здесь пока нет новых сведений.');
   return;
@@ -325,6 +335,8 @@ function cast(){
  if(state!=='play'||orbFlight)return;
  const p=player.root.position;
  world.orb.position.set(p.x+facing.x*.58,p.y+1.03,p.z+facing.z*.58);
+ const aim=puzzles.aim(p,facing);
+ if(aim){facing.copy(aim);player.root.rotation.y=Math.atan2(aim.x,aim.z);world.orb.position.set(p.x+aim.x*.58,p.y+1.03,p.z+aim.z*.58);}
  world.orb.visible=true;orbFlight={v:facing.clone(),age:0,back:false};audio.fx('orb');
 }
 function flight(dt){
@@ -339,6 +351,11 @@ function flight(dt){
  }else{
   o.addScaledVector(orbFlight.v,dt*13);
   o.y=height(o.x,o.z)+1.05+Math.sin(orbFlight.age*5)*.37;
+ }
+ if(!orbFlight.back){
+  const ring=puzzles.orb(step,o,time);
+  if(ring.lift!==null)o.y+=(ring.lift-o.y)*ring.k;
+  if(ring.hit)orbFlight.back=true;
  }
  fx.spark(o);
  if(stun<=0&&distance(o,guard.root.position)<.92){
@@ -397,6 +414,7 @@ function update(dt){
   }
  }
  p.y=height(p.x,p.z)+jumpY;
+ puzzles.update(dt,time,step,p,jumpY<=0);
  poseHeroes(dt,travel,sneaking);
  if(player.stepped&&time>=nextFoot){
   const ground=surface(p.x,p.z);audio.fx(ground);nextFoot=time+.12;
@@ -530,11 +548,18 @@ $('start').onclick=()=>{sound(true);const saved=savedGame();restart(saved);if(!s
 try{
  world=createWorld($('viewport'),coarse);
  fx=createFx(world.scene);bubbles=createBubbles($('bubbles'),world.cam);
+ puzzles=createPuzzles(world.scene,world.sites,{fx,audio,solved:solvedInWorld,say:(text,who)=>bubbles.say(who??player,text)});
  player=character(world.scene,[0x4b746b,0xe0ab5e,0xc59271,0x483730],1,'hero');
  mara=character(world.scene,[0x76556a,0xe5d3aa,0xbd8a6b,0xb5a98b],.95,'mara');
  guard=character(world.scene,[0x70504a,0xcea475,0x999381,0x383b36],1.08,'guard');
  setAt(player,-8.2,20.1);player.root.rotation.y=Math.PI;
  setAt(mara,-6.4,15);setAt(guard,13.8,5.8);
+ // Для автотестов: ?debug открывает доступ к телепорту и действиям.
+ if(new URLSearchParams(location.search).has('debug'))window.__game={
+  go(x,z){setAt(player,x,z);follow.copy(player.root.position);snapCamera=true;},
+  face(x,z){facing.set(x,0,z).normalize();player.root.rotation.y=Math.atan2(x,z);},
+  interact,cast,get step(){return step;},get state(){return state;},get dialog(){return dialogKey;},close:resume,puzzles:()=>puzzles
+ };
  if(coarse){document.body.classList.add('touchscreen');for(const button of usedButtons)button.tabIndex=-1;}
  world.resize();addEventListener('resize',world.resize);
  $('status').textContent=coarse?'Поворот и наклон пальцем · масштаб двумя пальцами':'Поворот мышью или Q / R · масштаб колесом';
