@@ -10,6 +10,7 @@ import {createFx} from './fx.js';
 import {createBubbles} from './bubbles.js';
 import {createPuzzles} from './worldPuzzles.js';
 import {createGuardBrain} from './stealth.js';
+import {dialogues} from './dialogues.js';
 import {story,tasks} from './story.js';
 import {makeAudio} from './audio.js';
 import {recorded} from './voices.js';
@@ -36,7 +37,9 @@ let world,player,mara,guard,state='cover',step=0,time=0,prev=0,quiet=false,dialo
 let toastUntil=0,coverTime=0,lastDraw=-Infinity,nextFoot=0,nextGull=4;
 let fx,bubbles,puzzles,brain,seen=new Set(),jumpY=0,jumpV=0,jumpQueued=0,navHidden=false,guardSaw=false,maraNear=false,nextCall=0,nextTwinkle=0;
 // Реплика в окне разговора показывается по фразам: beats — части текста, typed — сколько букв уже видно.
-let beats=[],beat=0,typed=0,talking=false,tailShown=false,puzzleShown=false;
+let beats=[],beat=0,typed=0,talking=false,tailShown=false,puzzleShown=false,storyActor=null;
+// Место, над которым говорят надписи, труба и линза: ближайшая точка задания рядом с героем.
+const placeSpeaker={eye:new T.Vector3()};
 const maraLines=['','Архив на западе. Ищи там журнал!','У ретранслятора сторож. Крадись!','Маяк на севере. Слушай голоса!','Лодки дома. Спасибо, Рен!','Сигнальная станция на востоке.','Подходи, карта прилива у меня!','Подходи, есть новости!','Колокола на западном мысе.','Шахматный замок на востоке.','Код? Спроси меня про лодки.','Север ждёт. Пойдём?'];
 const audio=makeAudio(recorded);
 let cameraMode=0,yaw=.16,yawTarget=yaw,zoom=1,zoomTarget=1;
@@ -108,7 +111,7 @@ function releaseStick(){
 function clearInput(){keys.clear();drags.clear();releaseStick();}
 function resume(){
  if(pendingSolve){const next=pendingSolve;pendingSolve='';state='play';choose(next);return;}
- audio.stopVoice();state='play';dialogKey='';talking=false;$('dialog').classList.remove('talk');$('overlay').hidden=true;$('dialog').hidden=true;$('cover').hidden=true;
+ audio.stopVoice();state='play';dialogKey='';talking=false;if(storyActor){bubbles.hide(storyActor);storyActor=null;}$('dialog').classList.remove('talk');$('overlay').hidden=true;$('dialog').hidden=true;$('cover').hidden=true;
  $('hud').hidden=false;$('touch').hidden=false;$('keyboard').hidden=false;clearInput();
 }
 function restart(saved=null){
@@ -161,7 +164,10 @@ function show(key){
  // Разговоры идут короткими фразами в полосе внизу; головоломки и журнал остаются в большом окне.
  talking=!card.puzzle&&!['casebook','archiveSeal','pause'].includes(key);
  $('dialog').classList.toggle('talk',talking);
- beats=talking?beatsOf(card.text):[card.text];beat=0;typed=talking?0:Infinity;tailShown=false;
+ // В разговоре фразы идут облачками над говорящим; в окне остаются только кнопки ответов.
+ beats=talking?(dialogues[key]??beatsOf(card.text).map(text=>['note',text])):[['',card.text]];
+ beat=0;typed=talking?0:Infinity;tailShown=false;
+ if(storyActor){bubbles.hide(storyActor);storyActor=null;}
  const buttons=card.choices.map(([label,action])=>{
   const btn=document.createElement('button');btn.textContent=label;btn.onclick=()=>choose(action);return btn;
  });
@@ -213,10 +219,29 @@ function beatsOf(text){
  if(current.trim())out.push(current.trim());
  return out.length?out:[text];
 }
+const speakerNames={ivo:'Иво · по трубе',lens:'Голос линзы',mara:'',hero:'',guard:''};
+function speakerFor(who){
+ const p=player.root.position;
+ if(who==='hero')return {actor:player};
+ if(who==='guard'&&distance(guard.root.position,p)<9)return {actor:guard};
+ if(who==='mara'&&distance(mara.root.position,p)<9)return {actor:mara};
+ // говорящий далеко или это надпись: облачко над местом действия рядом с героем
+ const near=[...searchSpots.map(item=>item.at),...spots.map(item=>item.at)].filter(at=>distance(at,p)<3.2)
+  .sort((a,b)=>distance(a,p)-distance(b,p))[0];
+ if(near)placeSpeaker.eye.set(near.x,height(near.x,near.z)+2.2,near.z);
+ else placeSpeaker.eye.set(p.x+facing.x*1.4,p.y+2.4,p.z+facing.z*1.4);
+ return {actor:placeSpeaker,name:who==='mara'?'Мара':speakerNames[who]??''};
+}
 function renderBeat(){
- const last=beat>=beats.length-1,text=beats[beat]??'';
- const done=typed>=text.length;
- $('line').textContent=done?text:text.slice(0,Math.floor(typed));
+ const last=beat>=beats.length-1,[who,text='']=beats[beat]??[];
+ const done=typed>=text.length,shown=done?text:text.slice(0,Math.floor(typed));
+ $('line').textContent=talking?'':shown;
+ if(talking){
+  const {actor,name}=speakerFor(who);
+  const kind='story '+(who==='note'?'note':who==='ivo'||who==='lens'?'radio':'');
+  if(actor!==storyActor||typed===0){if(storyActor&&storyActor!==actor)bubbles.hide(storyActor);storyActor=actor;bubbles.say(actor,shown||'…',3600,kind,name);}
+  else bubbles.text(actor,shown);
+ }
  $('more').hidden=!talking||last||!done;
  $('beat-count').textContent=talking&&beats.length>1?(beat+1)+' / '+beats.length:'';
  const showTail=last&&done;
@@ -228,7 +253,7 @@ function renderBeat(){
 }
 function advance(){
  if(state!=='dialog'||!talking)return false;
- const text=beats[beat]??'';
+ const text=beats[beat]?.[1]??'';
  if(typed<text.length){typed=Infinity;renderBeat();return true;}
  if(beat<beats.length-1){beat++;typed=0;audio.fx('blip');renderBeat();return true;}
  return false;
@@ -477,7 +502,7 @@ function animate(t){
   while(remaining>slice){update(slice);remaining-=slice;}
   if(remaining>0)update(remaining);
  }else{poseHeroes(dt);guard.pose(time,0,dt,{stunned:stun>0});}
- if(state==='dialog'&&talking&&typed<(beats[beat]?.length??0)){typed+=dt*62;renderBeat();}
+ if(state==='dialog'&&talking&&typed<(beats[beat]?.[1]?.length??0)){typed+=dt*48;renderBeat();}
  fx.update(dt);
  camera(dt);
  if(world.accelerated||t-lastDraw>76){world.draw(time,power);lastDraw=t;}
@@ -514,7 +539,8 @@ addEventListener('keydown',e=>{
 addEventListener('keyup',e=>keys.delete(e.code));
 $('sneak').onclick=()=>{quiet=!quiet;$('sneak').setAttribute('aria-pressed',String(quiet));};
 $('orb').onclick=cast;$('jump').onclick=()=>{if(state==='play')jumpQueued=.15;};
-$('dialog').addEventListener('click',e=>{if(!e.target.closest('button,summary,details,a'))advance();});$('use').onclick=interact;$('sound').onclick=()=>sound();
+$('dialog').addEventListener('click',e=>{if(!e.target.closest('button,summary,details,a'))advance();});
+$('viewport').addEventListener('click',()=>{if(state==='dialog'&&talking)advance();});$('use').onclick=interact;$('sound').onclick=()=>sound();
 $('camera').onclick=cycleCamera;
 $('casebook').onclick=()=>{if(state==='play'&&step>=1)show('casebook');};
 $('replay').onclick=()=>{if(!audio.enabled)sound(true);else audio.speak(dialogKey,story[dialogKey].text);};

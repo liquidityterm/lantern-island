@@ -5,13 +5,14 @@ import * as T from './vendor/three.module.min.js';
 export function createBubbles(layer,cam){
  const active=new Map();
  const point=new T.Vector3();
- function say(actor,text,seconds,kind=''){
+ function say(actor,text,seconds,kind='',name=''){
   let bubble=active.get(actor);
   if(!bubble){
    const el=document.createElement('div');el.className='bubble';layer.append(el);
    bubble={el,until:0};active.set(actor,bubble);
   }
   bubble.el.className='bubble '+kind;bubble.el.textContent=text;
+  if(name)bubble.el.dataset.name=name;else delete bubble.el.dataset.name;
   bubble.until=performance.now()+(seconds??Math.min(4.2,1.6+text.length*.05))*1000;
   bubble.el.classList.remove('pop');void bubble.el.offsetWidth;bubble.el.classList.add('pop');
  }
@@ -29,5 +30,7 @@ export function createBubbles(layer,cam){
   }
  }
  function clear(){for(const bubble of active.values())bubble.el.remove();active.clear();}
- return {say,update,clear};
+ function text(actor,value){const bubble=active.get(actor);if(bubble)bubble.el.textContent=value;}
+ function hide(actor){const bubble=active.get(actor);if(bubble){bubble.el.remove();active.delete(actor);}}
+ return {say,update,clear,text,hide};
 }
