@@ -64,3 +64,17 @@
 .bubble.story.radio::after{border-top-color:#d9eef0f2}
 .bubble[data-name]::before{content:attr(data-name);display:block;font:700 10px/1.2 system-ui,sans-serif;letter-spacing:.12em;text-transform:uppercase;opacity:.65;margin-bottom:3px;font-style:normal}
 .dialog.talk #puzzle{background:#101c1af0;padding:10px 14px;border-radius:8px;margin-bottom:8px;max-height:40vh;overflow:auto}
+
+/* ── Пролог: кинорамка, подписи, название, «Пропустить» ── */
+#intro{position:absolute;inset:0;z-index:4;pointer-events:none}
+#intro::before,#intro::after{content:'';position:absolute;left:0;right:0;height:9vh;background:#05090b}
+#intro::before{top:0}#intro::after{bottom:0}
+#intro-sub{position:absolute;left:50%;bottom:calc(9vh + 18px);transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);margin:0;padding:8px 18px;border-radius:30px;background:#0b1214c4;color:#f6ead0;font:500 clamp(15px,2.3vw,21px)/1.35 Georgia,serif;text-align:center;opacity:0;transition:opacity .6s}
+#intro-sub.on{opacity:1}
+#intro-title{position:absolute;inset:0;display:grid;place-content:center;text-align:center;opacity:0;transition:opacity 1.6s}
+#intro-title small{font-weight:700;font-size:11px;letter-spacing:.22em;color:var(--gold)}
+#intro-title h1{margin:12px 0 0;font:normal clamp(38px,7vw,96px)/1 Georgia,serif;letter-spacing:-.03em;color:#fbefd2;text-shadow:0 4px 30px #000}
+#intro.titled #intro-title{opacity:1}#intro.titled #intro-sub{opacity:0}
+#intro-skip{pointer-events:auto;position:absolute;right:max(16px,env(safe-area-inset-right));top:calc(9vh + 12px);padding:9px 16px;border-radius:30px;background:#0b1214cc;border:1px solid #e9c77a;color:#ffe3a6;font-weight:600;font-size:14px}
+#intro-skip:hover{background:#3d3522}
+.cover button.ghost{margin-top:10px;background:none;border:1px solid #e9c77a88;color:#f3dca4;padding:9px 16px;border-radius:30px;font-size:14px;width:auto}

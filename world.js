@@ -251,7 +251,7 @@ function crate(p,x,y,z,s){
  for(const i of [-1,0,1])b(p,paleWood,x+i*s*.28,y+s*.5,z+s*.51,s*.24,s*.88,.038);
  for(const i of [-1,1])b(p,paleWood,x,y+s*(.5+i*.35),z+s*.54,s*1.03,s*.12,.045);
 }
-function boat(scene,x,z,rot){
+export function boat(scene,x,z,rot){
  const p=group(scene,x,-.47,z);p.rotation.y=rot;
  const shape=new T.Shape();shape.moveTo(0,-2.8);shape.bezierCurveTo(1.2,-1.8,1.5,1.6,.55,2.33);
  shape.lineTo(-.55,2.33);shape.bezierCurveTo(-1.5,1.6,-1.2,-1.8,0,-2.8);
@@ -603,11 +603,11 @@ export function createWorld(canvasParent,touch){
  return {scene,cam,renderer,blocks,orb,occluders,clearView,sites,accelerated:Boolean(context),resize(){
   const w=canvasParent.clientWidth,h=canvasParent.clientHeight;
   cam.aspect=w/Math.max(1,h);cam.updateProjectionMatrix();renderer.setSize(w,h,false);
- },draw(time,power){
+ },draw(time,power,dark=false){
   waterTime.value=time;tower.beamPivot.rotation.y=time*(power?.55:.19);
-  tower.beamPivot.visible=power||sin(time*.75)>.55;
-  tower.glowLight.intensity=power?42:8+Math.max(0,sin(time*2.1))*11;
-  tower.lens.material.emissiveIntensity=power?3.7:.8+Math.max(0,sin(time*2.1))*.9;
+  tower.beamPivot.visible=!dark&&(power||sin(time*.75)>.55);
+  tower.glowLight.intensity=dark?0:power?42:8+Math.max(0,sin(time*2.1))*11;
+  tower.lens.material.emissiveIntensity=dark?.1:power?3.7:.8+Math.max(0,sin(time*2.1))*.9;
   sites.update(time,power);ring.rotation.y=time*2;motes.position.set(sin(time*.24)*1.3,sin(time*.38)*.32,cos(time*.21)*.6);
   renderer.render(scene,cam);
  }};

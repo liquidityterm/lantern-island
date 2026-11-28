@@ -107,6 +107,9 @@ export function makeAudio(recorded={}){
     const n=[60,62,65,67,69,72][Number(kind[4])],f=hz(n);
     oscillator(f,t,3.2,.16,master,'sine');oscillator(f*2.01,t,1.8,.06,master,'sine');oscillator(f*2.76,t,1.1,.04,master,'sine');oscillator(f*.5,t,2.4,.05,master,'sine');
    }
+   // пролог: раскат грома и зов маяка (низкий хор с биениями)
+   if(kind==='thunder'){noiseSource(t,2.8,.5,180,'lowpass');noiseSource(t+.05,.5,.25,900,'lowpass');oscillator(46,t,2.4,.12,master,'sine',30);}
+   if(kind==='call')[45,52,57,60].forEach((n,i)=>{oscillator(hz(n),t+i*.18,3.6,.05,master,'sine');oscillator(hz(n)*1.012,t+i*.18,3.6,.04,master,'sine');});
    if(kind==='blip')oscillator(660,t,.07,.03,master,'sine',720);
    if(kind==='alert'){oscillator(520,t,.12,.09,master,'square',780);oscillator(780,t+.13,.18,.07,master,'square',620);}
    if(kind==='orb'){oscillator(380,t,.38,.14,master,'sine',1240);noiseSource(t,.26,.095,1800,'bandpass');}
