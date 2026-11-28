@@ -9,6 +9,7 @@ import {createWorld,character,setAt,height,coast,pathDistance} from './world.js'
 import {createFx} from './fx.js';
 import {createBubbles} from './bubbles.js';
 import {createPuzzles} from './worldPuzzles.js';
+import {createStations} from './stations.js';
 import {createGuardBrain} from './stealth.js';
 import {dialogues} from './dialogues.js';
 import {story,tasks} from './story.js';
@@ -35,7 +36,7 @@ const searchSpots=searchSites.map(site=>({at:V(site.x,site.z),site}));
 let found=new Set(),waypoint=null;
 let world,player,mara,guard,state='cover',step=0,time=0,prev=0,quiet=false,dialogKey='',orbFlight=null,stun=0,guardTarget=0,lock=0,power=false;
 let toastUntil=0,coverTime=0,lastDraw=-Infinity,nextFoot=0,nextGull=4;
-let fx,bubbles,puzzles,brain,seen=new Set(),jumpY=0,jumpV=0,jumpQueued=0,navHidden=false,guardSaw=false,maraNear=false,nextCall=0,nextTwinkle=0;
+let fx,bubbles,puzzles,stations,brain,seen=new Set(),jumpY=0,jumpV=0,jumpQueued=0,navHidden=false,guardSaw=false,maraNear=false,nextCall=0,nextTwinkle=0;
 // Реплика в окне разговора показывается по фразам: beats — части текста, typed — сколько букв уже видно.
 let beats=[],beat=0,typed=0,talking=false,tailShown=false,puzzleShown=false,storyActor=null;
 // Место, над которым говорят надписи, труба и линза: ближайшая точка задания рядом с героем.
@@ -95,10 +96,21 @@ function celebrate(){
 // Головоломка в мире решена: праздник, потом следующий шаг сюжета.
 function solvedInWorld(kind){
  celebrate();bubbles.say(player,'Получилось!',2);
- const next={tiles:'level3',bells:'expeditionEast',mirrors:'expeditionNorth'}[kind];
+ const next={tiles:'level3',bells:'expeditionEast',mirrors:'expeditionNorth',relay:'relay',tower:'towerChoice',guide:'voice',reef:'finishLevels',seal:'archive',lock:'expeditionEnd',pump:'north14',signals:'north16',lift:'north17'}[kind];
  setTimeout(()=>{if(state==='play')choose(next);else pendingSolve=next;},1100);
 }
 let pendingSolve='';
+// Короткая реплика в мире: над героем, Марой, сторожем или над предметом (труба, рупор линзы).
+const anchors=new Map();
+function storySay(who,text,seconds,anchor){
+ const p=player.root.position;
+ if(who==='hero')return bubbles.say(player,text,seconds);
+ if(who==='mara'&&distance(mara.root.position,p)<9)return bubbles.say(mara,text,seconds);
+ let actor=anchors.get(anchor??who);
+ if(!actor){actor={eye:new T.Vector3()};anchors.set(anchor??who,actor);}
+ if(anchor)anchor.getWorldPosition(actor.eye);else actor.eye.set(p.x+facing.x*1.3,p.y+2.3,p.z+facing.z*1.3);
+ bubbles.say(actor,text,seconds,'radio',who==='ivo'?'Иво · по трубе':who==='lens'?'Голос линзы':who==='mara'?'Мара':'');
+}
 function surface(x,z){
  if(z>21&&Math.abs(x+8)<1.5)return 'wood';
  if(coast(x,z)>.88)return 'sand';
@@ -129,7 +141,7 @@ function restart(saved=null){
  if(saved?.step===7||saved?.step===8)setAt(player,-8.2,18);
  if(saved?.step>=9&&saved.step<=11){const previous=spots[saved.step-5].at;setAt(player,previous.x,previous.z);}
  if(saved?.step>=12){const previous=spots[saved.step-6].at;setAt(player,previous.x,previous.z);}
- follow.copy(player.root.position);snapCamera=true;setGoal(saved?.step??0);puzzles.restore(step);seen.clear();checkpoint();resume();
+ follow.copy(player.root.position);snapCamera=true;setGoal(saved?.step??0);puzzles.restore(step);stations.restore(step);seen.clear();checkpoint();resume();
  if(saved?.step===4&&['light','voice'].includes(ending))show(ending);
  if(saved?.step===7)show('voyage');
  if(saved?.step===11)show('reunion');
@@ -142,6 +154,7 @@ function choose(action){
  else if(action==='archiveQuest'){setGoal(1);checkpoint();resume();}
  else if(action==='relayQuest'){setGoal(2);checkpoint();resume();}
  else if(action==='towerQuest'){setGoal(3);checkpoint();resume();}
+ else if(action==='guideStart'){stations.startGuide();resume();}
  else if(action==='light'||action==='voice'){ending=action;power=action==='light';setGoal(4);checkpoint();show(action);audio.fx('ending');}
  else if(action==='level2'){setGoal(5);checkpoint();resume();}
  else if(action==='level3'){setGoal(6);checkpoint();show('chart');audio.fx('ending');}
@@ -162,7 +175,7 @@ function show(key){
  $('touch').hidden=true;$('keyboard').hidden=true;
  $('speaker').textContent=card.speaker;$('dialog-title').textContent=card.title;
  // Разговоры идут короткими фразами в полосе внизу; головоломки и журнал остаются в большом окне.
- talking=!card.puzzle&&!['casebook','archiveSeal','pause'].includes(key);
+ talking=!card.puzzle&&!['casebook','pause'].includes(key);
  $('dialog').classList.toggle('talk',talking);
  // В разговоре фразы идут облачками над говорящим; в окне остаются только кнопки ответов.
  beats=talking?(dialogues[key]??beatsOf(card.text).map(text=>['note',text])):[['',card.text]];
@@ -186,11 +199,11 @@ function show(key){
    }
   }
  }else if(key==='archiveSeal'){
-  if(found.size===searchSites.length)archiveLock(puzzle,()=>{celebrate();show('archive');},searchSites.map(site=>site.text));
-  else{
+  // Печать открывается дисками у двери (stations.js); здесь только записки, если найдены не все.
+  if(found.size<searchSites.length){
    evidenceNotebook(puzzle,step);
    appendSearchNotes(puzzle.firstElementChild,found);
-  }
+  }else{puzzle.hidden=true;puzzleShown=false;}
  }else if(card.puzzle){
   const panel=['lamps','chess','riddles'].includes(card.puzzle)?challengePanel:
    ['jugs','signals','lift'].includes(card.puzzle)?northPuzzle:puzzlePanel;
@@ -293,7 +306,7 @@ function updateNavigation(){
  if(state!=='play'){fx.guide(time,player.root.position,null);return;}
  const p=player.root.position;
  const clue=searchSpots.find(item=>distance(item.at,p)<2.25);
- const nearby=clue?.site.label??puzzles.hint(step,p)??(step===5&&nearest()===2&&seen.has('circuit')?'Сбросить плиты':spots[nearest()]?.hint);
+ const nearby=clue?.site.label??puzzles.hint(step,p)??stations.hint(step,p)??(step===5&&nearest()===2&&seen.has('circuit')?'Сбросить плиты':spots[nearest()]?.hint);
  if(nearby){hint.textContent=(coarse?'Действие · ':'E · ')+nearby;hint.hidden=false;}
  const goal=currentGoal();
  fx.guide(time,p,goal?.at??null);
@@ -320,6 +333,7 @@ function interact(){
   show(hidden.site.id);return;
  }
  if(puzzles.interact(step,player.root.position))return;
+ if(stations.interact(step,player.root.position))return;
  const spot=nearest();
  if(spot===-1){think(['Тут пусто…','Ничего интересного.','Хм, не здесь.'][Math.floor(Math.random()*3)]);return;}
  if(step>=5){
@@ -439,6 +453,7 @@ function update(dt){
  }
  p.y=height(p.x,p.z)+jumpY;
  puzzles.update(dt,time,step,p,jumpY<=0);
+ stations.update(dt,time,step,p,jumpY<=0);
  poseHeroes(dt,travel,sneaking);
  if(player.stepped&&time>=nextFoot){
   const ground=surface(p.x,p.z);audio.fx(ground);nextFoot=time+.12;
@@ -574,6 +589,8 @@ try{
  world=createWorld($('viewport'),coarse);
  fx=createFx(world.scene);bubbles=createBubbles($('bubbles'),world.cam);
  puzzles=createPuzzles(world.scene,world.sites,{fx,audio,solved:solvedInWorld,say:(text,who)=>bubbles.say(who??player,text)});
+ stations=createStations(world.scene,world.sites,{fx,audio,solved:solvedInWorld,say:storySay,
+  teleport:(x,z)=>{setAt(player,x,z);player.resetGait();},seen:{foundAll:()=>found.size===searchSites.length}});
  player=character(world.scene,[0x4b746b,0xe0ab5e,0xc59271,0x483730],1,'hero');
  mara=character(world.scene,[0x76556a,0xe5d3aa,0xbd8a6b,0xb5a98b],.95,'mara');
  guard=character(world.scene,[0x70504a,0xcea475,0x999381,0x383b36],1.08,'guard');
@@ -584,7 +601,7 @@ try{
  if(new URLSearchParams(location.search).has('debug'))window.__game={
   go(x,z){setAt(player,x,z);follow.copy(player.root.position);snapCamera=true;},
   face(x,z){facing.set(x,0,z).normalize();player.root.rotation.y=Math.atan2(x,z);},
-  interact,cast,get step(){return step;},get state(){return state;},get dialog(){return dialogKey;},close:resume,puzzles:()=>puzzles,get guard(){const g=guard.root.position;return {x:g.x,z:g.z,ry:guard.root.rotation.y,mode:brain.mode};}
+  interact,cast,get step(){return step;},get state(){return state;},get dialog(){return dialogKey;},close:resume,puzzles:()=>puzzles,stations:()=>stations,pass:(x,z)=>pass(x,z),choose,get guard(){const g=guard.root.position;return {x:g.x,z:g.z,ry:guard.root.rotation.y,mode:brain.mode};}
  };
  if(coarse){document.body.classList.add('touchscreen');for(const button of usedButtons)button.tabIndex=-1;}
  world.resize();addEventListener('resize',world.resize);

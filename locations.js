@@ -121,7 +121,7 @@ export function questSites(scene,{height,maps={},accelerated=true}){
   if(!glows.has(key))glows.set(key,new T.MeshStandardMaterial({color,emissive:color,emissiveIntensity:intensity,roughness:.3}));
   return glows.get(key);
  };
- const blocks=[], animated=[], bells=[], mirrors=[];
+ const blocks=[], animated=[], bells=[], mirrors=[], liftPosts=[];
  const light=(f,color,intensity,distance,x,y,z)=>{
   const l=new T.PointLight(color,intensity,distance,2);l.position.copy(f.world(x,y,z));scene.add(l);return l;
  };
@@ -576,13 +576,14 @@ export function questSites(scene,{height,maps={},accelerated=true}){
   const board=f.sub(-.6,f.g(-.6,2.7),2.7,0);
   board.box(M.wood,0,.12,0,3,.25,.9,{c:0x5a4130});
   for(const x of [-1.05,0,1.05])board.post(M.metal,x,.75,0,.05,1.1,{c:0x50575a});
-  [[.42,0xd9a52b],[.34,0xc78f25],[.26,0xb57d20],[.18,0xe0b94a]].forEach(([r,c],i)=>board.cyl(M.metal,-1.05,.32+i*.13,0,r,.12,{c}));
+  // Диски-противовесы двигает игрок (stations.js); здесь только точки стоек.
+  liftPosts.push(...[-1.05,0,1.05].map(x=>board.world(x,.25,0)));
   for(let i=0;i<6;i++)board.box(M.paint,-1.35+i*.55,.255,.42,.25,.01,.06,{rz:0,c:i%2?0xd9a52b:0x1c1c1c,shadow:false});
   dress(f,3,5.5,12,14,[0x6d6a64,0x7d7a73,0x5d5a55]);
-  blocks.push({x:28.8,z:-35.6,r:1.6},{x:28.1,z:-33,r:1.05});
+  blocks.push({x:28.8,z:-35.6,r:1.6});   // на низкую доску со стойками можно встать: так до дисков дотянуться
  }
 
  k.flush();
- return {blocks,bells,mirrors,update(time,power){for(const fn of animated)fn(time,power);},
+ return {blocks,bells,mirrors,liftPosts,update(time,power){for(const fn of animated)fn(time,power);},
   ringBell(i,time){bells[i].swing=.45;bells[i].hit=time;}};
 }
