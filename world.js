@@ -3,6 +3,7 @@ import {northernStops} from './north.js';
 import * as T from './vendor/three.module.min.js';
 import {softwareRenderer} from './software.js';
 export {character} from './characters.js';
+import {questSites} from './locations.js';
 
 const {sin, cos, hypot, PI}=Math;
 export const height=(x,z)=>.46+sin(x*.19)*.42+cos(z*.17)*.37+sin((x+z)*.26)*.18
@@ -304,23 +305,6 @@ function lighthouse(scene){
  const glowLight=new T.PointLight(0xffc17a,24,19,1.85);glowLight.position.y=9.35;p.add(glowLight);
  return {lens,beamPivot,glowLight};
 }
-function ruinedStation(scene,x,z,kind){
- const p=group(scene,x,height(x,z),z);
- b(p,stone,0,.05,0,4.6,.24,3.4);
- for(const side of [-1,1]){
-  for(let j=0;j<5;j++)for(let i=0;i<4;i++){
-   if(rnd()<.25&&i>1)continue;
-   const a=b(p,[wall,stone,moss][Math.floor(rnd()*3)],side*1.89,.35+i*.4,-1.45+j*.65,.38,.365,.59);
-   a.rotation.y=(rnd()-.5)*.19;
-  }
- }
- for(let i=0;i<7;i++)b(p,i%3?wall:moss,-1.9+i*.58,.33+rnd()*.19,-1.48,.54,.52,.38);
- const plate=b(p,iron,0,.63,-.55,1.13,1.15,.8);plate.rotation.x=-.11;
- b(p,brass,0,1.16,-.44,1.17,.16,.72);
- obj(p,sphere,kind==='relay'?pale:glass,0,1.29,-.44,.32,.15,.23);
- for(let i=0;i<3;i++)b(p,wood,-.32+i*.32,1.275,-.17,.15,.045,.15);
- return p;
-}
 function cliff(scene,x,z,rx,rz,top){
  const n=11,positions=[],colors=[],rings=[],c=new T.Color();
  const palette=[0x554a57,0x6d5c61,0x827067,0x4b4656,0x9a8071];
@@ -542,24 +526,9 @@ export function createWorld(canvasParent,touch){
  for(let row=0;row<8;row++)for(let col=0;col<8;col++){
   b(chessTable,(row+col)%2?iron:white,(col-3.5)*.17,.735,(row-3.5)*.17,.17,.025,.17);
  }
- ruinedStation(scene,-13,0,'archive');ruinedStation(scene,14,1,'relay');
- for(const [x,z,kind] of [[-38,-11,'archive'],[38,-11,'relay'],[30,-20,'relay']]){
-  ruinedStation(scene,x,z,kind);
-  blocks.push({x,z:z-.6,r:1.03});
-  for(const side of [-1,1]){
-   const px=x+side*3.3,y=height(px,z);
-   obj(scene,rock,stone,px,y+.36,z,.86,.92,.68);
-   const post=group(scene,px,y,z+1.6);b(post,wood,0,.62,0,.14,1.26,.14);lantern(post,0,1.51,0);
-  }
- }
- for(const [x,z] of northernStops){
-  ruinedStation(scene,x,z-1.6,'relay');
-  blocks.push({x,z:z-2.2,r:1.03});
-  for(const side of [-1,1]){
-   const post=group(scene,x+side*2.6,height(x+side*2.6,z),z);
-   b(post,wood,0,.85,0,.17,1.7,.17);lantern(post,0,1.88,0,false);
-  }
- }
+ // Каждое место с заданием оформлено по-своему: см. locations.js.
+ const sites=questSites(scene,{height,accelerated:Boolean(context),maps:{wood:wood.map,stone:stone.map,clay:roof.map}});
+ blocks.push(...sites.blocks);
  const [wreck,quarry,post]=searchSites;
  const wreckage=boat(scene,wreck.x,wreck.z-1.5,1.1);
  wreckage.position.y=height(wreck.x,wreck.z)-.19;wreckage.rotation.z=.28;
@@ -634,7 +603,7 @@ export function createWorld(canvasParent,touch){
   tower.beamPivot.visible=power||sin(time*.75)>.55;
   tower.glowLight.intensity=power?42:8+Math.max(0,sin(time*2.1))*11;
   tower.lens.material.emissiveIntensity=power?3.7:.8+Math.max(0,sin(time*2.1))*.9;
-  ring.rotation.y=time*2;motes.position.set(sin(time*.24)*1.3,sin(time*.38)*.32,cos(time*.21)*.6);
+  sites.update(time,power);ring.rotation.y=time*2;motes.position.set(sin(time*.24)*1.3,sin(time*.38)*.32,cos(time*.21)*.6);
   renderer.render(scene,cam);
  }};
 }
