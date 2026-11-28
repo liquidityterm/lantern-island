@@ -107,6 +107,8 @@ export function makeAudio(recorded={}){
     const n=[60,62,65,67,69,72][Number(kind[4])],f=hz(n);
     oscillator(f,t,3.2,.16,master,'sine');oscillator(f*2.01,t,1.8,.06,master,'sine');oscillator(f*2.76,t,1.1,.04,master,'sine');oscillator(f*.5,t,2.4,.05,master,'sine');
    }
+   // дверь: скрип петель и глухой стук
+   if(kind==='door'){oscillator(190,t,.32,.035,master,'sawtooth',120);oscillator(260,t+.08,.22,.02,master,'triangle',170);noiseSource(t+.3,.16,.16,380,'lowpass');oscillator(70,t+.3,.18,.09,master,'sine',45);}
    if(kind==='blip')oscillator(660,t,.07,.03,master,'sine',720);
    if(kind==='alert'){oscillator(520,t,.12,.09,master,'square',780);oscillator(780,t+.13,.18,.07,master,'square',620);}
    if(kind==='orb'){oscillator(380,t,.38,.14,master,'sine',1240);noiseSource(t,.26,.095,1800,'bandpass');}
