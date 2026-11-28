@@ -622,7 +622,7 @@ function animate(t){
   let remaining=dt;
   while(remaining>slice){update(slice);remaining-=slice;}
   if(remaining>0)update(remaining);
- }else if(state==='intro'){intro.update(dt);for(const g of guards)if(g.actor.root.visible)g.actor.pose(time,0,dt,{});}
+ }else if(state==='intro'){intro.update(dt,time);for(const g of guards)if(g.actor.root.visible)g.actor.pose(time,0,dt,{});}
  else{poseHeroes(dt);for(const g of guards)if(g.actor.root.visible)g.actor.pose(time,0,dt,{stunned:g.stun>0});}
  if(state==='dialog'&&talking&&typed<(beats[beat]?.[1]?.length??0)){typed+=dt*48;renderBeat();}
  fx.update(dt);
