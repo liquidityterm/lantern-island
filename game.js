@@ -9,6 +9,7 @@ import {createWorld,character,setAt,height,coast,pathDistance} from './world.js'
 import {createFx} from './fx.js';
 import {createBubbles} from './bubbles.js';
 import {createPuzzles} from './worldPuzzles.js';
+import {createGuardBrain} from './stealth.js';
 import {story,tasks} from './story.js';
 import {makeAudio} from './audio.js';
 import {recorded} from './voices.js';
@@ -33,7 +34,7 @@ const searchSpots=searchSites.map(site=>({at:V(site.x,site.z),site}));
 let found=new Set(),waypoint=null;
 let world,player,mara,guard,state='cover',step=0,time=0,prev=0,quiet=false,dialogKey='',orbFlight=null,stun=0,guardTarget=0,lock=0,power=false;
 let toastUntil=0,coverTime=0,lastDraw=-Infinity,nextFoot=0,nextGull=4;
-let fx,bubbles,puzzles,seen=new Set(),jumpY=0,jumpV=0,jumpQueued=0,navHidden=false,guardSaw=false,maraNear=false,nextCall=0,nextTwinkle=0;
+let fx,bubbles,puzzles,brain,seen=new Set(),jumpY=0,jumpV=0,jumpQueued=0,navHidden=false,guardSaw=false,maraNear=false,nextCall=0,nextTwinkle=0;
 // Реплика в окне разговора показывается по фразам: beats — части текста, typed — сколько букв уже видно.
 let beats=[],beat=0,typed=0,talking=false,tailShown=false,puzzleShown=false;
 const maraLines=['','Архив на западе. Ищи там журнал!','У ретранслятора сторож. Крадись!','Маяк на севере. Слушай голоса!','Лодки дома. Спасибо, Рен!','Сигнальная станция на востоке.','Подходи, карта прилива у меня!','Подходи, есть новости!','Колокола на западном мысе.','Шахматный замок на востоке.','Код? Спроси меня про лодки.','Север ждёт. Пойдём?'];
@@ -116,7 +117,7 @@ function restart(saved=null){
  setAt(player,-8.2,20.1);player.root.rotation.y=Math.PI;facing.set(0,0,-1);
  setAt(mara,-6.4,15);mara.root.rotation.y=.18;
  setAt(guard,path[0].x,path[0].z);guard.root.rotation.y=-1;
- quiet=false;orbFlight=null;guardTarget=0;stun=0;lock=0;jumpY=jumpV=jumpQueued=0;guardSaw=maraNear=false;bubbles?.clear();ending=saved?.ending??'';power=ending==='light';
+ quiet=false;orbFlight=null;guardTarget=0;stun=0;lock=0;jumpY=jumpV=jumpQueued=0;guardSaw=maraNear=false;bubbles?.clear();brain?.reset();ending=saved?.ending??'';power=ending==='light';
  world.orb.visible=false;$('sneak').setAttribute('aria-pressed','false');$('toast').textContent='';
  if(saved?.step===2)setAt(player,-11.6,1.7);
  if(saved?.step===3)setAt(player,12.9,3.7);
@@ -343,7 +344,10 @@ function flight(dt){
  if(!orbFlight)return;
  const o=world.orb.position,p=player.root.position;
  orbFlight.age+=dt;
- if(orbFlight.age>.64)orbFlight.back=true;
+ if(orbFlight.age>.64&&!orbFlight.back){
+  // шар развернулся в воздухе и звякнул: сторож услышит и пойдёт проверить
+  orbFlight.back=true;brain.noise(o.x,o.z,9);fx.burst(o.x,o.y,o.z,0x9dffe0,8,1.4);
+ }
  if(orbFlight.back){
   target.set(p.x,p.y+1.04,p.z).sub(o);
   if(target.length()<.31||orbFlight.age>2.6){orbFlight=null;world.orb.visible=false;return;}
@@ -361,31 +365,26 @@ function flight(dt){
  if(stun<=0&&distance(o,guard.root.position)<.92){
   stun=6;orbFlight.back=true;audio.fx('stun');fx.shake(.55);
   const g=guard.root.position;fx.burst(g.x,g.y+1.4,g.z,0x9dffe0,34,3.4);
-  bubbles.say(guard,'Ох… звёздочки…',2.4);guardSaw=false;
+  bubbles.say(guard,'Ох… звёздочки…',2.4);
  }
 }
-function patrol(dt,sneaking){
+function patrol(dt,sneaking,running){
  if(stun>0){
-  stun-=dt;guard.pose(time,0,dt,{stunned:true});
+  stun-=dt;
   if(stun>0&&Math.random()<dt*7){const g=guard.root.position,a=time*4;fx.spark({x:g.x+Math.cos(a)*.35,y:g.y+2.05,z:g.z+Math.sin(a)*.35},0xfff0a0);}
-  return;
  }
- const g=guard.root.position,p=player.root.position;
- const see=distance(g,p)<(sneaking?1.42:5.3);
- if(see&&!guardSaw){bubbles.say(guard,'Эй! Стой!',1.8,'shout');audio.fx('alert');}
- else if(!see&&guardSaw&&lock<=0)bubbles.say(guard,'Хм… показалось.',2);
- guardSaw=see;
- const dest=see?p:path[guardTarget],dx=dest.x-g.x,dz=dest.z-g.z,d=Math.hypot(dx,dz);
- if(d<.3&&!see)guardTarget=(guardTarget+1)%path.length;
- let travel=0;
- if(d>.05){const speed=see?3.55:1.75;travel=move(guard,dx/d*dt*speed,dz/d*dt*speed);turn(guard,dx,dz,dt);}
- guard.pose(time,travel,dt,{alert:see,look:distance(g,p)<7?player.eye:null});
- if(see&&d<.85&&lock<=0){
+ const p=player.root.position;
+ const seen=brain.update(dt,time,p,{sneaking,running,stunned:stun>0,eye:player.eye});
+ const status=$('stealth');
+ const label=seen.hidden?'🌾 В укрытии':seen.mode==='chase'?'❗ Погоня! Беги или спрячься':seen.mode==='search'||seen.mode==='investigate'?'❓ Сторож ищет':seen.suspicion>.05?'👁 Сторож что-то заметил':'';
+ status.textContent=label;status.hidden=!label||distance(guard.root.position,p)>16;
+ status.dataset.mode=seen.hidden?'hidden':seen.mode;
+ if(seen.caught&&lock<=0){
   lock=1.2;
-  const x=p.x<14?8.7:19,z=4.7;
+  const x=p.x<14?8.7:19.8,z=p.x<14?4.7:3.4;
   setAt(player,x,z);player.resetGait();follow.copy(player.root.position);
-  tell('Сторож вытеснил тебя к тропе. Крадись или брось шар.');audio.fx('stun');fx.shake(.4);
-  bubbles.say(guard,'Прочь от станции!',2.2,'shout');guardSaw=false;
+  tell('Сторож поймал тебя. Прячься в траве, крадись или брось шар, чтобы отвлечь.');audio.fx('stun');fx.shake(.4);
+  bubbles.say(guard,'Попался! Прочь от станции!',2.2,'shout');
  }
 }
 function update(dt){
@@ -424,7 +423,7 @@ function update(dt){
  ambient(dt);
  if(time>=nextGull){audio.fx('gull');nextGull=time+10+Math.random()*11;}
  audio.shore(T.MathUtils.smoothstep(coast(player.root.position.x,player.root.position.z),.52,.93));
- lock=Math.max(0,lock-dt);flight(dt);patrol(dt,sneaking);
+ lock=Math.max(0,lock-dt);flight(dt);patrol(dt,sneaking,!sneaking&&travel/dt>3.2&&jumpY<=0);
  if(time>toastUntil)$('toast').textContent='';
 }
 // Живой фон: Мара зовёт и подсказывает, над ненайденными уликами мерцают искры.
@@ -554,11 +553,12 @@ try{
  guard=character(world.scene,[0x70504a,0xcea475,0x999381,0x383b36],1.08,'guard');
  setAt(player,-8.2,20.1);player.root.rotation.y=Math.PI;
  setAt(mara,-6.4,15);setAt(guard,13.8,5.8);
+ brain=createGuardBrain(world.scene,{guard,path,blocks:world.blocks,move,turn,fx,audio,say:(text,kind)=>bubbles.say(guard,text,2.2,kind)});
  // Для автотестов: ?debug открывает доступ к телепорту и действиям.
  if(new URLSearchParams(location.search).has('debug'))window.__game={
   go(x,z){setAt(player,x,z);follow.copy(player.root.position);snapCamera=true;},
   face(x,z){facing.set(x,0,z).normalize();player.root.rotation.y=Math.atan2(x,z);},
-  interact,cast,get step(){return step;},get state(){return state;},get dialog(){return dialogKey;},close:resume,puzzles:()=>puzzles
+  interact,cast,get step(){return step;},get state(){return state;},get dialog(){return dialogKey;},close:resume,puzzles:()=>puzzles,get guard(){const g=guard.root.position;return {x:g.x,z:g.z,ry:guard.root.rotation.y,mode:brain.mode};}
  };
  if(coarse){document.body.classList.add('touchscreen');for(const button of usedButtons)button.tabIndex=-1;}
  world.resize();addEventListener('resize',world.resize);
