@@ -4,6 +4,7 @@ import * as T from './vendor/three.module.min.js';
 import {softwareRenderer} from './software.js';
 export {character} from './characters.js';
 import {questSites} from './locations.js';
+import {theme,waterColors,applyPalette} from './palette.js';
 
 const {sin, cos, hypot, PI}=Math;
 export const height=(x,z)=>.46+sin(x*.19)*.42+cos(z*.17)*.37+sin((x+z)*.26)*.18
@@ -93,6 +94,7 @@ function terrain(scene,accelerated){
     '#include <begin_vertex>\nvShore=shoreWeight; vSurface=uv*vec2(37.0,27.0);');
    shader.fragmentShader='uniform sampler2D shoreMap; varying float vShore; varying vec2 vSurface;\n'+shader.fragmentShader;
    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',    `vec3 meadowColor=texture2D(map,vSurface).rgb;
+     ${theme?'meadowColor=vec3(dot(meadowColor,vec3(.33,.45,.22)));':''}
      vec3 shoreColor=texture2D(shoreMap,vSurface*0.74).rgb;
      vec3 surfaceColor=mix(meadowColor,shoreColor,vShore);
      diffuseColor.rgb*=mix(vec3(0.38),clamp(surfaceColor*2.65,0.0,1.5),0.72)*1.22;`);
@@ -102,6 +104,7 @@ function terrain(scene,accelerated){
 }
 function water(scene){
  const u={time:{value:0},lightDir:{value:new T.Vector3(-37,28,20).normalize()}};
+ for(const [key,rgb] of Object.entries(waterColors))u[key]={value:new T.Vector3(...rgb)};
  const surface=`
  float coastAt(vec2 q){
   float core=min(min(length(q/vec2(29.,33.)),length((q-vec2(4.,-43.))/vec2(32.,25.))),
@@ -132,6 +135,7 @@ function water(scene){
  }
  `,fragmentShader:`
  varying vec3 p; uniform float time;uniform vec3 lightDir;
+ uniform vec3 shallow,deep,reflectLow,reflectHigh,far,foam,shine;
  `+surface+`
  float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
  float noise(vec2 p){
@@ -158,26 +162,26 @@ function water(scene){
  float absorb=1.-exp(-pathLength*.22);
  float openSea=smoothstep(1.9,3.65,depth);
  absorb=mix(absorb,1.,openSea);
- vec3 rgb=mix(vec3(.055,.24,.205),vec3(.008,.069,.127),absorb);
+ vec3 rgb=mix(shallow,deep,absorb);
  vec3 reflection=reflect(-v,n);
- rgb=mix(rgb,mix(vec3(.51,.60,.64),vec3(.14,.32,.48),smoothstep(.02,.8,reflection.y)),fres);
+ rgb=mix(rgb,mix(reflectLow,reflectHigh,smoothstep(.02,.8,reflection.y)),fres);
  float phase=d*165.+time*2.3+.7*sin(q.x*.16+q.y*.19);
  float broken=noise(q*1.8+vec2(time*.12,-time*.16));
  float crest=pow(.5+.5*cos(phase),9.);
  float trail=pow(.5+.5*cos(phase-1.25),4.);
  float surf=smoothstep(.018,.15,depth)*(1.-smoothstep(.47,1.32,depth));
- float foam=surf*clamp(crest*smoothstep(.23,.64,broken)+.54*trail*smoothstep(.52,.79,broken),0.,1.);
- float shine=pow(max(dot(n,normalize(v+lightDir)),0.),110.);
- rgb=mix(rgb,vec3(.81,.87,.83),foam*.94)+shine*vec3(1.,.77,.46);
+ float foamMix=surf*clamp(crest*smoothstep(.23,.64,broken)+.54*trail*smoothstep(.52,.79,broken),0.,1.);
+ float highlight=pow(max(dot(n,normalize(v+lightDir)),0.),110.);
+ rgb=mix(rgb,foam,foamMix*.94)+highlight*shine;
  float outside=step(87.,abs(q.x))+step(69.5,abs(q.y+24.));
- float opacity=clamp(outside+absorb+fres*mix(.17,.67,openSea)+foam*.89+shine*.3,0.,1.)*sea;
+ float opacity=clamp(outside+absorb+fres*mix(.17,.67,openSea)+foamMix*.89+highlight*.3,0.,1.)*sea;
  float farWater=smoothstep(68.,150.,length(cameraPosition-p));
- gl_FragColor=vec4(mix(rgb,vec3(.24,.38,.44),farWater),mix(opacity,1.,farWater*openSea));
+ gl_FragColor=vec4(mix(rgb,far,farWater),mix(opacity,1.,farWater*openSea));
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
  }`});
  const mesh=new T.Mesh(new T.PlaneGeometry(350,350,210,210),m);mesh.rotation.x=-PI/2;mesh.position.y=-.48;scene.add(mesh);
- return u.time;
+ return u;
 }
 function windowFrame(parent,x,y,z){
  b(parent,wood,x,y,z,.85,1.11,.16);
@@ -406,7 +410,7 @@ function grassClump(){
 function vegetation(scene,blocks,occluders){
  const grass=[],rocks=[],flowers=[],trees=[];
  const protectedSpots=[[-10,12],[-4,11],[-8,18],[-6,13],[-13,0],[14,1],[7,-21],[8,-18],[0,6],[9,3],[2,15],[15,-8]];
- const leafMaterial=std(0xffffff);
+ const leafMaterial=std(0xffffff);leafMaterial.userData.leaves=true;
  for(let i=0;i<190;i++){
   const x=(rnd()-.5)*55,z=(rnd()-.5)*61;
   const inVillage=z>7&&x>-15&&x<8;
@@ -484,14 +488,14 @@ export function createWorld(canvasParent,touch){
  renderer.domElement.setAttribute('aria-label','Трёхмерный остров');canvasParent.append(renderer.domElement);
  const scene=new T.Scene();scene.background=new T.Color(0xaebbb0);scene.fog=new T.FogExp2(0xaebbb0,.012);
  const cam=new T.PerspectiveCamera(43,1,.2,270);
- scene.add(new T.HemisphereLight(0xd6e6e9,0x66523c,.97));
+ const hemi=new T.HemisphereLight(0xd6e6e9,0x66523c,.97);scene.add(hemi);
  const sun=new T.DirectionalLight(0xffdbad,3.05);sun.position.set(-37,28,20);sun.castShadow=true;
  sun.shadow.mapSize.set(touch?1024:2048,touch?1024:2048);
  Object.assign(sun.shadow.camera,{left:-54,right:54,top:41,bottom:-41,near:1,far:115});
  sun.shadow.radius=2;sun.shadow.normalBias=.028;sun.shadow.bias=-.00035;scene.add(sun);
  const fill=new T.DirectionalLight(0xa3c8df,.34);fill.position.set(21,15,36);scene.add(fill);
  if(context)detailMaterials();
- const waterTime=water(scene);terrain(scene,Boolean(context));
+ const waterUniforms=water(scene),waterTime=waterUniforms.time;terrain(scene,Boolean(context));
  const blocks=[{x:-10,z:12,r:2.55},{x:-4,z:11,r:2.25},{x:2,z:15,r:2.35},{x:15,z:-8,r:2.45},{x:7,z:-21.5,r:2.17},{x:-13,z:-.75,r:1.1},{x:14,z:.43,r:1.08}];
  const houses=[
   cottage(scene,-10,12,.37,4.7,3.6),
@@ -556,6 +560,7 @@ export function createWorld(canvasParent,touch){
 
   }
  }
+ applyPalette(scene,renderer,{hemi,sun,fill,waterLight:waterUniforms.lightDir.value});
  const ray=new T.Ray(), toward=new T.Vector3(), hit=new T.Vector3(), side=new T.Vector3();
  // Each occluder gets its own copies of its materials, so one house can fade without fading the rest.
  // The copies stay transparent (still writing depth) so a fade never forces a shader recompile.
