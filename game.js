@@ -18,6 +18,7 @@ import {story,tasks} from './story.js';
 import {makeAudio} from './audio.js';
 import {recorded} from './voices.js';
 import {puzzlePanel} from './puzzles.js';
+import {createIntro} from './intro.js';
 import {createInteriors,ITEMS} from './interiors.js';
 
 const $=id=>document.getElementById(id);
@@ -39,7 +40,7 @@ const searchSpots=searchSites.map(site=>({at:V(site.x,site.z),site}));
 let found=new Set(),waypoint=null;
 let world,player,mara,guard,state='cover',step=0,time=0,prev=0,quiet=false,dialogKey='',orbFlight=null,stun=0,guardTarget=0,lock=0,power=false;
 let toastUntil=0,coverTime=0,lastDraw=-Infinity,nextFoot=0,nextGull=4;
-let fx,bubbles,puzzles,stations,guards=[],interiors,outsideYaw=0,seen=new Set(),jumpY=0,jumpV=0,jumpQueued=0,navHidden=false,guardSaw=false,maraNear=false,nextCall=0,nextTwinkle=0;
+let intro,fx,bubbles,puzzles,stations,guards=[],interiors,outsideYaw=0,seen=new Set(),jumpY=0,jumpV=0,jumpQueued=0,navHidden=false,guardSaw=false,maraNear=false,nextCall=0,nextTwinkle=0;
 // Реплика в окне разговора показывается по фразам: beats — части текста, typed — сколько букв уже видно.
 let beats=[],beat=0,typed=0,talking=false,tailShown=false,puzzleShown=false,storyActor=null;
 // Место, над которым говорят надписи, труба и линза: ближайшая точка задания рядом с героем.
@@ -587,6 +588,7 @@ function poseHeroes(dt,travel=0,sneaking=quiet){
 function camera(dt){
  const {cam}=world;
  fx.unshake(cam);
+ if(state==='intro'){world.clearView(null,dt);bubbles.update();return;}
  if(state==='cover'){
   coverTime+=dt;
   const a=.48+Math.sin(coverTime*.16)*.12;
@@ -620,11 +622,12 @@ function animate(t){
   let remaining=dt;
   while(remaining>slice){update(slice);remaining-=slice;}
   if(remaining>0)update(remaining);
- }else{poseHeroes(dt);for(const g of guards)if(g.actor.root.visible)g.actor.pose(time,0,dt,{stunned:g.stun>0});}
+ }else if(state==='intro'){intro.update(dt);for(const g of guards)if(g.actor.root.visible)g.actor.pose(time,0,dt,{});}
+ else{poseHeroes(dt);for(const g of guards)if(g.actor.root.visible)g.actor.pose(time,0,dt,{stunned:g.stun>0});}
  if(state==='dialog'&&talking&&typed<(beats[beat]?.[1]?.length??0)){typed+=dt*48;renderBeat();}
  fx.update(dt);
  camera(dt);
- if(world.accelerated||t-lastDraw>76){world.draw(time,power);lastDraw=t;}
+ if(world.accelerated||t-lastDraw>76){world.draw(time,state==='intro'?intro.beam:power,state==='intro'&&intro.dark);lastDraw=t;}
  requestAnimationFrame(animate);
 }
 function pointer(e){
@@ -646,6 +649,7 @@ addEventListener('keydown',e=>{
   const onButton=document.activeElement?.closest?.('#choices,#puzzle');
   if(!onButton&&advance()){e.preventDefault();return;}
  }
+ if(state==='intro'){if(['Escape','Enter'].includes(e.code)&&!e.repeat){e.preventDefault();intro.skip();}return;}
  if(e.code==='KeyC'&&state==='play'&&!e.repeat)cycleCamera();
  if(e.code==='Escape'&&!e.repeat){if(state==='play')show('pause');else if(dialogKey==='pause')resume();}
  if(state!=='play')return;
@@ -688,7 +692,16 @@ view.addEventListener('wheel',e=>{
  e.preventDefault();zoomTarget=T.MathUtils.clamp(zoomTarget+Math.sign(e.deltaY)*.095,.66,1.47);
 },{passive:false});
 $('menu').onclick=()=>{if(state==='play')show('pause');else if(dialogKey==='pause')resume();};
-$('start').onclick=()=>{sound(true);const saved=savedGame();restart(saved);if(!saved)show('opening');};
+function begin(){const saved=savedGame();restart(saved);if(!saved)show('opening');}
+// Пролог: при новой игре показывается сам, с заставки его можно пересмотреть.
+function prologue(){
+ state='intro';clearInput();
+ for(const id of ['overlay','hud','touch','keyboard','toast'])$(id).hidden=true;
+ intro.play(()=>{$('toast').hidden=false;begin();});
+}
+$('start').onclick=()=>{sound(true);if(savedGame())begin();else prologue();};
+$('prologue').onclick=()=>{sound(true);prologue();};
+$('intro-skip').onclick=()=>intro?.skip();
 try{
  world=createWorld($('viewport'),coarse);
  fx=createFx(world.scene);bubbles=createBubbles($('bubbles'),world.cam);
@@ -708,17 +721,23 @@ try{
  setAt(player,-8.2,20.1);player.root.rotation.y=Math.PI;
  setAt(mara,-6.4,15);
  interiors=createInteriors(world,{height,outsidePass:(x,z)=>pass(x,z,null)});
+ intro=createIntro({world,player,mara,bubbles,audio,ui:{
+  show(){$('intro').hidden=false;$('intro').classList.remove('titled');this.subtitle('');},
+  hide(){$('intro').hidden=true;},
+  subtitle(text){const el=$('intro-sub');el.classList.toggle('on',!!text);if(text)el.textContent=text;},
+  title(on){$('intro').classList.toggle('titled',on);}
+ }});
  // Для автотестов: ?debug открывает доступ к телепорту и действиям.
  if(new URLSearchParams(location.search).has('debug'))window.__game={
   go(x,z){setAt(player,x,z);follow.copy(player.root.position);snapCamera=true;},
   face(x,z){facing.set(x,0,z).normalize();player.root.rotation.y=Math.atan2(x,z);},
-  interact,cast,enter:id=>enterRoom(interiors.doors.find(d=>d.id===id)),leave:()=>leaveRoom(),get room(){return interiors.room?.id??null;},get items(){return [...interiors.got];},get hero(){const p=player.root.position;return {x:p.x,y:p.y,z:p.z};},interiors:()=>interiors,get step(){return step;},get state(){return state;},get dialog(){return dialogKey;},close:resume,puzzles:()=>puzzles,stations:()=>stations,pass:(x,z)=>pass(x,z),choose,get guard(){const g=guard.root.position;return {x:g.x,z:g.z,ry:guard.root.rotation.y,mode:guards[0].brain.mode};},
+  interact,cast,intro:()=>intro,enter:id=>enterRoom(interiors.doors.find(d=>d.id===id)),leave:()=>leaveRoom(),get room(){return interiors.room?.id??null;},get items(){return [...interiors.got];},get hero(){const p=player.root.position;return {x:p.x,y:p.y,z:p.z};},interiors:()=>interiors,get step(){return step;},get state(){return state;},get dialog(){return dialogKey;},close:resume,puzzles:()=>puzzles,stations:()=>stations,pass:(x,z)=>pass(x,z),choose,get guard(){const g=guard.root.position;return {x:g.x,z:g.z,ry:guard.root.rotation.y,mode:guards[0].brain.mode};},
   get guards(){return guards.map(({def,actor,brain})=>({id:def.id,x:actor.root.position.x,z:actor.root.position.z,mode:brain.mode}));},canStep:(x,z,nx,nz)=>step2(x,z,nx,nz),height,get world(){return world;}
  };
  if(coarse){document.body.classList.add('touchscreen');for(const button of usedButtons)button.tabIndex=-1;}
  world.resize();addEventListener('resize',world.resize);
  $('status').textContent=coarse?'Поворот и наклон пальцем · масштаб двумя пальцами':'Поворот мышью или Q / R · масштаб колесом';
- $('start').textContent=savedGame()?'Продолжить главу':'Начать главу';$('start').disabled=false;
+ $('start').textContent=savedGame()?'Продолжить главу':'Начать главу';$('start').disabled=false;$('prologue').disabled=false;
  requestAnimationFrame(animate);
 }catch(error){
  $('status').textContent='Трёхмерная сцена не загрузилась. Открой эту ссылку в Safari или Chrome с поддержкой WebGL 2.';

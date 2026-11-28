@@ -26,12 +26,18 @@
  <div class="actions"><button id="sneak" aria-pressed="false">Тихо</button><button id="jump" aria-label="Прыжок">Прыжок</button><button id="orb" aria-label="Бросить шар">Шар</button><button id="use">Действие</button></div>
 </div>
 <div id="keyboard" hidden><kbd>WASD</kbd> ходьба <kbd>Shift</kbd> красться <kbd>Space</kbd> прыжок <kbd>E</kbd> действие <kbd>F</kbd> шар <kbd>C</kbd> вид <kbd>Q / R</kbd> поворот</div>
+<div id="intro" hidden>
+ <p id="intro-sub" aria-live="polite"></p>
+ <div id="intro-title"><small>ГЛАВА ПЕРВАЯ</small><h1>Остров последнего света</h1></div>
+ <button id="intro-skip">Пропустить ▸</button>
+</div>
 <section id="overlay">
  <div class="cover" id="cover">
   <small>3D-ПРИКЛЮЧЕНИЕ · ГЛАВА ПЕРВАЯ</small>
   <h1>Остров<br>последнего света</h1>
   <p>Иво пропал в море. В ту же ночь маяк заговорил его голосом и позвал тебя на риф.</p>
   <button class="gold" id="start" disabled>Загружается остров…</button>
+  <button class="ghost" id="prologue" disabled>▶ Смотреть пролог</button>
   <p class="caption" id="status">Подготовка трёхмерной сцены</p>
  </div>
  <div class="dialog" id="dialog" hidden>
