@@ -2,6 +2,7 @@ import {searchSites} from './search.js';
 import {northernStops} from './north.js';
 import * as T from './vendor/three.module.min.js';
 import {softwareRenderer} from './software.js';
+export {character} from './characters.js';
 
 const {sin, cos, hypot, PI}=Math;
 export const height=(x,z)=>.46+sin(x*.19)*.42+cos(z*.17)*.37+sin((x+z)*.26)*.18
@@ -466,7 +467,7 @@ const shadowMaterial=new T.MeshBasicMaterial({
  color:0x141911,vertexColors:true,transparent:true,depthWrite:false,
  side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-2,toneMapped:false
 });
-function groundShadow(scene,xRadius,zRadius,opacity,angle=0){
+export function groundShadow(scene,xRadius,zRadius,opacity,angle=0){
  const geometry=new T.RingGeometry(0,1,20,4).rotateX(-PI/2).rotateY(angle);
  const positions=geometry.attributes.position;
  const colors=[],offsets=[];
@@ -487,106 +488,6 @@ function groundShadow(scene,xRadius,zRadius,opacity,angle=0){
    geometry.attributes.color.setW(i,colors[i*4+3]*strength);
   }
   positions.needsUpdate=geometry.attributes.color.needsUpdate=true;
- }};
-}
-export function character(scene,palette,scale=1){
- const root=group(scene,0,0,0);root.scale.setScalar(scale);
- const coat=std(palette[0]),accent=std(palette[1]),skin=std(palette[2]),boots=std(0x292b29), hair=std(palette[3]);
- const hip=group(root,0,.91,0),legs=group(root,0,.91,0),limbs=[];
- const upper=.414,lower=.408;
- let phase=0,stride=0,effort=0;
- const planted=new T.Vector3(),local=new T.Vector3(),contact=new T.Vector3();
- const bodyShadow=groundShadow(scene,.62*scale,.47*scale,.35);
- const fabric=std(palette[0]),leather=std(0x4d392a),eyeWhite=std(0xd8d6c3),lip=std(0x8f534a);
- obj(hip,sphere,coat,0,.28,0,.275,.407,.172);
- obj(hip,new T.CylinderGeometry(.205,.278,.33,14),coat,0,-.025,0);
- obj(hip,cylinder,skin,0,.641,.025,.083,.166,.082);
- obj(hip,sphere,accent,0,.57,.018,.202,.085,.176);
- const head=group(hip,0,.84,.04);
- obj(head,sphere,skin,0,0,0,.152,.203,.149);
- obj(head,sphere,skin,0,-.092,.057,.121,.103,.102);
- obj(head,sphere,hair,0,.103,-.023,.158,.118,.151);
- obj(head,sphere,hair,0,.013,-.079,.155,.155,.088);
- for(const side of [-1,1]){
-  obj(head,sphere,skin,side*.143,-.013,-.005,.036,.058,.029);
-  obj(head,sphere,eyeWhite,side*.058,.012,.135,.032,.014,.012);
-  obj(head,sphere,boots,side*.058,.012,.146,.012,.013,.007);
-  obj(head,sphere,hair,side*.057,.044,.136,.035,.008,.008).rotation.z=side*.11;
- }
- obj(head,sphere,skin,0,-.029,.146,.026,.052,.039);
- obj(head,sphere,lip,0,-.089,.143,.036,.008,.009);
- b(hip,leather,0,.058,0,.482,.072,.345);b(hip,brass,0,.058,.18,.101,.077,.029);
- for(const y of [.185,.29,.39])obj(hip,sphere,brass,.025,y,.165,.023,.023,.012);
- b(hip,leather,.269,.014,.033,.153,.245,.207).rotation.z=.13;
- line(hip,leather,-.18,.53,.154,.212,.1,.181,.016);
- for(const side of [-1,1]){
-  const leg=group(legs,side*.115,0,0);
-  leg.rotation.order='ZXY';
-  obj(leg,sphere,boots,0,-.19,0,.095,.25,.098);
-  const knee=group(leg,0,-upper,0);
-  obj(knee,sphere,boots,0,-.157,0,.079,.213,.081);
-  const foot=group(knee,0,-lower,0);
-  obj(foot,sphere,leather,0,.045,.01,.081,.127,.087);
-  obj(foot,sphere,leather,0,-.036,.066,.09,.067,.156);
-  const arm=group(hip,side*.247,.457,0);
-  obj(arm,sphere,fabric,side*.028,-.129,0,.087,.19,.091);
-  const elbow=group(arm,side*.04,-.257,0);
-  obj(elbow,sphere,fabric,0,-.121,.013,.069,.153,.071);
-  obj(elbow,sphere,skin,0,-.263,.036,.057,.082,.048);
-  arm.rotation.z=side*.105;
-  limbs.push({leg,knee,foot,arm,elbow,side,anchor:new T.Vector3(),grounded:false,shadow:groundShadow(scene,.23*scale,.27*scale,.36)});
- }
- return {root,resetGait(){
-  phase=0;stride=effort=0;
-  for(const limb of limbs)limb.grounded=false;
- },pose(time,travel=0,dt=1/60){
-  const speed=travel/Math.max(dt,.001)/scale;
-  const blend=1-Math.exp(-dt*11);
-  effort+=(T.MathUtils.smoothstep(speed,.12,2.9)-effort)*blend;
-  stride+=(T.MathUtils.clamp(speed*.38,.83,1.84)-stride)*blend;
-  phase=(phase+travel/Math.max(.78,stride)/scale)%1;
-  const sway=sin(phase*2*PI),bob=cos(phase*4*PI);
-  const pelvis=.902-.047*effort+.018*bob*effort;
-  hip.position.set(sway*.026*effort,pelvis,0);
-  hip.rotation.set(.021+.079*effort,-sway*.115*effort,sway*.041*effort);
-  legs.position.copy(hip.position);
-  head.rotation.set(-hip.rotation.x*.63,-hip.rotation.y*.7,-hip.rotation.z*.6);
-  root.updateMatrixWorld();
-  bodyShadow.place(root.position.x+.15,root.position.z-.08);
-  for(const limb of limbs){
-   const {leg,knee,foot,arm,elbow,side,anchor}=limb;
-   const cycle=(phase+(side===1?.5:0))%1;
-   const stance=.58,support=cycle<stance;
-   const swing=T.MathUtils.clamp((cycle-stance)/(1-stance),0,1);
-   const eased=swing*swing*(3-2*swing);
-   const reach=stride*stance*.5*effort;
-   const ahead=support?reach*(1-2*cycle/stance):reach*(2*eased-1);
-   const lift=support?0:sin(swing*PI)*(.075+.14*effort)*effort;
-   local.set(side*.115,0,ahead);
-   planted.copy(local);root.localToWorld(planted);
-   const walking=speed>.09;
-   if(support&&walking){
-    if(!limb.grounded||Math.hypot(planted.x-anchor.x,planted.z-anchor.z)>.54*scale)anchor.copy(planted);
-    limb.grounded=true;planted.copy(anchor);
-   }else limb.grounded=false;
-   planted.y=height(planted.x,planted.z)+(.105+lift)*scale;
-   root.worldToLocal(planted);
-   const vertical=Math.max(.25,pelvis-planted.y),forward=planted.z;
-   const lateral=planted.x-hip.position.x-leg.position.x;
-   const down=hypot(vertical,lateral);
-   leg.rotation.z=Math.atan2(lateral,vertical);
-   const length=T.MathUtils.clamp(hypot(down,forward),.38,upper+lower-.006);
-   const bend=PI-Math.acos((upper*upper+lower*lower-length*length)/(2*upper*lower));
-   const hipOffset=Math.acos((upper*upper+length*length-lower*lower)/(2*upper*length));
-   leg.rotation.x=-Math.atan2(forward,down)-hipOffset;
-   knee.rotation.x=bend;
-   foot.rotation.x=-(leg.rotation.x+bend)+(support?0:sin(swing*2*PI)*.21*effort);
-   foot.getWorldPosition(contact);
-   limb.shadow.place(contact.x,contact.z,1-lift*3.6);
-   const counter=cos(cycle*2*PI);
-   arm.rotation.x=counter*.35*effort+sin(time*2.2)*.018;
-   elbow.rotation.x=-.21-Math.max(0,-counter)*.44*effort;
-  }
  }};
 }
 export function setAt(actor,x,z){actor.root.position.set(x,height(x,z),z);}

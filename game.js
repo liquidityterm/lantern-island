@@ -86,7 +86,6 @@ function restart(saved=null){
  setAt(mara,-6.4,15);mara.root.rotation.y=.18;
  setAt(guard,path[0].x,path[0].z);guard.root.rotation.y=-1;
  quiet=false;orbFlight=null;guardTarget=0;stun=0;lock=0;ending=saved?.ending??'';power=ending==='light';
- guard.root.rotation.z=0;
  world.orb.visible=false;$('sneak').setAttribute('aria-pressed','false');$('toast').textContent='';
  if(saved?.step===2)setAt(player,-11.6,1.7);
  if(saved?.step===3)setAt(player,12.9,3.7);
@@ -270,13 +269,12 @@ function flight(dt){
   o.y=height(o.x,o.z)+1.05+Math.sin(orbFlight.age*5)*.37;
  }
  if(stun<=0&&distance(o,guard.root.position)<.92){
-  stun=6;orbFlight.back=true;guard.root.rotation.z=.26;tell('Сторож оглушён.');audio.fx('stun');
+  stun=6;orbFlight.back=true;tell('Сторож оглушён.');audio.fx('stun');
  }
 }
 function patrol(dt,sneaking){
  if(stun>0){
-  stun-=dt;guard.pose(time,0,dt);
-  if(stun<=0)guard.root.rotation.z=0;
+  stun-=dt;guard.pose(time,0,dt,{stunned:true});
   return;
  }
  const g=guard.root.position,p=player.root.position;
@@ -285,7 +283,7 @@ function patrol(dt,sneaking){
  if(d<.3&&!see)guardTarget=(guardTarget+1)%path.length;
  let travel=0;
  if(d>.05){const speed=see?3.55:1.75;travel=move(guard,dx/d*dt*speed,dz/d*dt*speed);turn(guard,dx,dz,dt);}
- guard.pose(time,travel,dt);
+ guard.pose(time,travel,dt,{alert:see,look:distance(g,p)<7?player.eye:null});
  if(see&&d<.85&&lock<=0){
   lock=1.2;
   const x=p.x<14?8.7:19,z=4.7;
@@ -304,14 +302,19 @@ function update(dt){
   const dx=(-forward.z*x-forward.x*y)/len,dz=(forward.x*x-forward.z*y)/len;
   const speed=(sneaking?2.13:4.7)*Math.min(1,len);
   travel=move(player,dx*speed*dt,dz*speed*dt);
-  if(time>=nextFoot&&travel>.002){audio.fx('step');nextFoot=time+(sneaking?.55:.32);}
   turn(player,dx,dz,dt);facing.set(dx,0,dz);
  }
- player.pose(time,travel,dt);mara.pose(time,0,dt);
+ poseHeroes(dt,travel,sneaking);
+ if(player.stepped&&time>=nextFoot){audio.fx('step');nextFoot=time+.12;}
  if(time>=nextGull){audio.fx('gull');nextGull=time+10+Math.random()*11;}
  audio.shore(T.MathUtils.smoothstep(coast(player.root.position.x,player.root.position.z),.52,.93));
  lock=Math.max(0,lock-dt);flight(dt);patrol(dt,sneaking);
  if(time>toastUntil)$('toast').textContent='';
+}
+function poseHeroes(dt,travel=0,sneaking=quiet){
+ const nearMara=distance(player.root.position,mara.root.position);
+ player.pose(time,travel,dt,{sneak:sneaking,look:nearMara<4.5?mara.eye:null});
+ mara.pose(time,0,dt,{look:nearMara<7?player.eye:null,talk:state==='dialog'&&nearMara<4.5&&!!dialogKey&&dialogKey!=='pause'});
 }
 function camera(dt){
  const {cam}=world;
@@ -344,7 +347,7 @@ function animate(t){
   let remaining=dt;
   while(remaining>slice){update(slice);remaining-=slice;}
   if(remaining>0)update(remaining);
- }
+ }else{poseHeroes(dt);guard.pose(time,0,dt,{stunned:stun>0});}
  camera(dt);
  if(world.accelerated||t-lastDraw>76){world.draw(time,power);lastDraw=t;}
  requestAnimationFrame(animate);
@@ -406,9 +409,9 @@ $('menu').onclick=()=>{if(state==='play')show('pause');else if(dialogKey==='paus
 $('start').onclick=()=>{sound(true);const saved=savedGame();restart(saved);if(!saved)show('opening');};
 try{
  world=createWorld($('viewport'),coarse);
- player=character(world.scene,[0x4b746b,0xe0ab5e,0xc59271,0x483730]);
- mara=character(world.scene,[0x76556a,0xe5d3aa,0xbd8a6b,0xb5a98b],.95);
- guard=character(world.scene,[0x70504a,0xcea475,0x999381,0x383b36],1.08);
+ player=character(world.scene,[0x4b746b,0xe0ab5e,0xc59271,0x483730],1,'hero');
+ mara=character(world.scene,[0x76556a,0xe5d3aa,0xbd8a6b,0xb5a98b],.95,'mara');
+ guard=character(world.scene,[0x70504a,0xcea475,0x999381,0x383b36],1.08,'guard');
  setAt(player,-8.2,20.1);player.root.rotation.y=Math.PI;
  setAt(mara,-6.4,15);setAt(guard,13.8,5.8);
  if(coarse){document.body.classList.add('touchscreen');for(const button of usedButtons)button.tabIndex=-1;}
