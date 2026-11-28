@@ -5,9 +5,11 @@ import {softwareRenderer} from './software.js';
 export {character} from './characters.js';
 import {questSites} from './locations.js';
 import {theme,waterColors,applyPalette} from './palette.js';
+import {relief,steepness} from './relief.js';
+import {scenery} from './scenery.js';
 
 const {sin, cos, hypot, PI}=Math;
-export const height=(x,z)=>.46+sin(x*.19)*.42+cos(z*.17)*.37+sin((x+z)*.26)*.18
+export const height=(x,z)=>relief(x,z)+.46+sin(x*.19)*.42+cos(z*.17)*.37+sin((x+z)*.26)*.18
   +1.2*Math.exp(-((x-7)**2+(z+19)**2)/100)-.48*Math.exp(-((x+9)**2+(z-18)**2)/65);
 export const coast=(x,z)=>Math.min(hypot(x/29,z/33),hypot((x-4)/32,(z+43)/25),hypot((x+29)/22,(z+9)/17),hypot((x-29)/22,(z+10)/17),hypot((x+56)/26,(z-1)/17),hypot((x-56)/26,(z-1)/17),hypot((x+19)/26,(z+67)/19))+.037*sin(z*.47+x*.32)+.023*cos(x*.63-z*.4);
 let seed=89017;
@@ -70,16 +72,18 @@ function detailMaterials(){
  for(const material of [roof,tilesMaterial])useSurface(material,clay,.022);
 }
 function terrain(scene,accelerated){
- const g=new T.PlaneGeometry(174,139,208,166);g.rotateX(-PI/2);g.translate(0,0,-24);
+ const g=new T.PlaneGeometry(174,139,250,200);g.rotateX(-PI/2);g.translate(0,0,-24);
  const pos=g.attributes.position,rgb=[],weights=[];
  const c=new T.Color(),grass=new T.Color(0x637b42),trail=new T.Color(0xb29464),sand=new T.Color(0xc5b087),sub=new T.Color(0x645747);
+ const cliffRock=new T.Color(0x6a5f66),ledge=new T.Color(0x8c7a5c);
  for(let i=0;i<pos.count;i++){
   const x=pos.getX(i),z=pos.getZ(i),d=coast(x,z),shore=T.MathUtils.smoothstep(d,.85,1.03);
   const track=1-T.MathUtils.smoothstep(pathDistance(x,z),.65,1.95);
   pos.setY(i,height(x,z)-3.75*T.MathUtils.smoothstep(d,.92,1.065));
-  c.copy(grass).lerp(trail,track).lerp(sand,shore).lerp(sub,T.MathUtils.smoothstep(d,1,1.07));
+  const steep=steepness(x,z),rise=relief(x,z);
+  c.copy(grass).lerp(ledge,T.MathUtils.smoothstep(rise,.6,4)*.35).lerp(cliffRock,T.MathUtils.smoothstep(steep,.55,1.1)).lerp(trail,track).lerp(sand,shore).lerp(sub,T.MathUtils.smoothstep(d,1,1.07));
   c.multiplyScalar(.9+rnd()*.13+.065*sin(x*.92)*cos(z*.61));rgb.push(c.r,c.g,c.b);
-  weights.push(Math.max(shore,track*.95));
+  weights.push(Math.max(shore,track*.95,T.MathUtils.smoothstep(steep,.55,1.1)*.8));
  }
  g.setAttribute('color',new T.Float32BufferAttribute(rgb,3));g.computeVertexNormals();
  const material=new T.MeshStandardMaterial({vertexColors:true,roughness:.96});
@@ -534,6 +538,8 @@ export function createWorld(canvasParent,touch){
  // Каждое место с заданием оформлено по-своему: см. locations.js.
  const sites=questSites(scene,{height,accelerated:Boolean(context),maps:{wood:wood.map,stone:stone.map,clay:roof.map}});
  blocks.push(...sites.blocks);
+ // Рощи, скалы, руины, мельница и посты стражников: см. scenery.js.
+ const props=scenery(scene,{height,coast,pathDistance,blocks,maps:{stone:stone.map,wood:wood.map}});
  const [wreck,quarry,post]=searchSites;
  const wreckage=boat(scene,wreck.x,wreck.z-1.5,1.1);
  wreckage.position.y=height(wreck.x,wreck.z)-.19;wreckage.rotation.z=.28;
@@ -593,6 +599,7 @@ export function createWorld(canvasParent,touch){
   return false;
  }
  function clearView(player,dt=1/60){
+  props.focus(player);
   for(const occluder of occluders){
    const target=player&&blocking(occluder.bounds,player)?.2:1;
    occluder.fade=player?occluder.fade+(target-occluder.fade)*Math.min(1,dt*9):1;
@@ -601,7 +608,7 @@ export function createWorld(canvasParent,touch){
    for(const material of occluder.materials)material.opacity=occluder.fade;
   }
  }
- return {scene,cam,renderer,blocks,orb,occluders,clearView,sites,houses,lights:{hemi,sun,fill},accelerated:Boolean(context),resize(){
+ return {scene,cam,renderer,blocks,orb,occluders,clearView,sites,props,houses,lights:{hemi,sun,fill},accelerated:Boolean(context),resize(){
   const w=canvasParent.clientWidth,h=canvasParent.clientHeight;
   cam.aspect=w/Math.max(1,h);cam.updateProjectionMatrix();renderer.setSize(w,h,false);
  },draw(time,power){
@@ -609,7 +616,7 @@ export function createWorld(canvasParent,touch){
   tower.beamPivot.visible=power||sin(time*.75)>.55;
   tower.glowLight.intensity=power?42:8+Math.max(0,sin(time*2.1))*11;
   tower.lens.material.emissiveIntensity=power?3.7:.8+Math.max(0,sin(time*2.1))*.9;
-  sites.update(time,power);ring.rotation.y=time*2;motes.position.set(sin(time*.24)*1.3,sin(time*.38)*.32,cos(time*.21)*.6);
+  sites.update(time,power);props.update(time);ring.rotation.y=time*2;motes.position.set(sin(time*.24)*1.3,sin(time*.38)*.32,cos(time*.21)*.6);
   renderer.render(scene,cam);
  }};
 }
