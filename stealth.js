@@ -20,22 +20,34 @@ function segmentHitsCircle(ax,az,bx,bz,cx,cz,r){
  return hypot(ax+dx*t-cx,az+dz*t-cz)<r;
 }
 
-export function createGuardBrain(scene,{guard,path,blocks,move,turn,say,audio,fx}){
+// Холм между стражником и героем закрывает обзор: проверяем землю вдоль луча взгляда.
+function hillBetween(ax,az,ay,bx,bz,by){
+ const d=hypot(bx-ax,bz-az),n=Math.ceil(d/.7);
+ for(let i=1;i<n;i++){
+  const t=i/n,x=ax+(bx-ax)*t,z=az+(bz-az)*t;
+  if(height(x,z)>ay+(by-ay)*t)return true;
+ }
+ return false;
+}
+
+export function createGuardBrain(scene,{guard,path,blocks:allBlocks,move,turn,say,audio,fx,hideouts:spots=hideouts}){
+ // Для обзора хватает препятствий в округе поста: так дешевле, когда стражников много.
+ const cx=path.reduce((a,p)=>a+p.x,0)/path.length,cz=path.reduce((a,p)=>a+p.z,0)/path.length;
+ const blocks=allBlocks.filter(b=>hypot(b.x-cx,b.z-cz)<30);
  // ── Кусты-укрытия ────────────────────────────────────────────────────
- const leaf=new T.MeshStandardMaterial({color:0x8a6a3a,roughness:.95});
- const bushes=hideouts.map(([x,z],i)=>{
+ // Каждый куст — одна отрисовка (InstancedMesh из 26 травинок), чтобы кустов могло быть много.
+ const blade=new T.ConeGeometry(.09,1,4),leaf=new T.MeshStandardMaterial({color:0xffffff,roughness:.95});
+ const bushColors=[0x9c7a3e,0x8a6a34,0xa9844a],tint=new T.Color(),dummy=new T.Object3D();
+ const bushes=spots.map(([x,z],i)=>{
   const g=new T.Group();g.position.set(x,height(x,z),z);scene.add(g);
-  const blades=[];
+  const blades=new T.InstancedMesh(blade,leaf,26);blades.castShadow=true;g.add(blades);
   for(let k=0;k<26;k++){
-   const a=k*2.4+i,r=.15+((k*37)%10)/10*.75;
-   const blade=new T.Mesh(new T.ConeGeometry(.09,1.1+((k*13)%7)/10,4),leaf);
-   blade.position.set(cos(a)*r,.5,sin(a)*r);blade.rotation.set((random()-.5)*.4,a,(random()-.5)*.4);
-   blade.castShadow=true;g.add(blade);blades.push(blade);
+   const a=k*2.4+i,r=.15+((k*37)%10)/10*.75,h=1.1+((k*13)%7)/10;
+   dummy.position.set(cos(a)*r,.5*h/1.1,sin(a)*r);dummy.rotation.set((random()-.5)*.4,a,(random()-.5)*.4);dummy.scale.set(1,h,1);dummy.updateMatrix();
+   blades.setMatrixAt(k,dummy.matrix);blades.setColorAt(k,tint.setHex(bushColors[(i+k)%3]));
   }
   return {x,z,g,rustle:0};
  });
- const bushColors=[0x9c7a3e,0x8a6a34,0xa9844a];
- bushes.forEach((b,i)=>b.g.children.forEach((m,k)=>{m.material=new T.MeshStandardMaterial({color:bushColors[(i+k)%3],roughness:.95});}));
  function bushAt(p){return bushes.find(b=>hypot(b.x-p.x,b.z-p.z)<1.05);}
 
  // ── Конус обзора на земле ────────────────────────────────────────────
@@ -64,6 +76,9 @@ export function createGuardBrain(scene,{guard,path,blocks,move,turn,say,audio,fx
    const off=abs(rx*dz-rz*dx);
    if(off<b.r)best=min(best,max(.3,along-Math.sqrt(b.r*b.r-off*off)));
   }
+  // земля выше глаз стражника — дальше конус не идёт
+  const gy=height(gx,gz)+1.6;
+  for(let d=.8;d<best;d+=.7)if(height(gx+dx*d,gz+dz*d)>gy){best=max(.3,d-.4);break;}
   return best;
  }
  function drawCone(gx,gz,facing,range,color,opacity){
@@ -80,7 +95,7 @@ export function createGuardBrain(scene,{guard,path,blocks,move,turn,say,audio,fx
  }
 
  // ── Состояние сторожа ────────────────────────────────────────────────
- let mode='patrol',target=0,pause=0,suspicion=0,lostFor=0,searchFor=0,look=0,lookTarget=0,said='';
+ let stuck=0,mode='patrol',target=0,pause=0,suspicion=0,lostFor=0,searchFor=0,look=0,lookTarget=0,said='';
  const investigate=new T.Vector3(),lastSeen=new T.Vector3();
  let caughtCooldown=0;
  function shout(key,text,kind){if(said!==key){said=key;say(text,kind);}}
@@ -94,6 +109,7 @@ export function createGuardBrain(scene,{guard,path,blocks,move,turn,say,audio,fx
   const off=abs(wrap(atan2(p.x-g.x,p.z-g.z)-facing));
   if(off>VIEW.half)return 0;
   if(blocks.some(b=>segmentHitsCircle(g.x,g.z,p.x,p.z,b.x,b.z,b.r*.92)))return 0;
+  if(hillBetween(g.x,g.z,g.y+1.6,p.x,p.z,p.y+(sneaking?.7:1.2)))return 0;
   return 1-d/range*.65;                                   // ближе — заметнее
  }
 
@@ -109,13 +125,14 @@ export function createGuardBrain(scene,{guard,path,blocks,move,turn,say,audio,fx
  return {
   get mode(){return mode;},
   bushAt,noise,
+  sleep(){cone.visible=false;},
   reset(){mode='patrol';target=0;suspicion=0;pause=0;said='';caughtCooldown=0;},
-  update(dt,time,p,{sneaking,running,stunned,eye}){
+  update(dt,time,p,{sneaking,running,stunned,eye,cover=false}){
    const g=guard.root.position;
    for(const b of bushes){b.rustle=max(0,b.rustle-dt*2);b.g.rotation.z=sin(time*14)*.05*b.rustle;}
    const bush=bushAt(p);
    if(bush&&running)bush.rustle=1;
-   const hidden=Boolean(bush)&&!running;
+   const hidden=(Boolean(bush)||cover)&&!running;
    caughtCooldown=max(0,caughtCooldown-dt);
    if(stunned){
     mode='stunned';suspicion=0;cone.visible=false;
@@ -164,6 +181,13 @@ export function createGuardBrain(scene,{guard,path,blocks,move,turn,say,audio,fx
    if(dest){
     const dx=dest.x-g.x,dz=dest.z-g.z,d=hypot(dx,dz);
     if(d>.05){travel=move(guard,dx/d*dt*speed,dz/d*dt*speed);turn(guard,dx,dz,dt);}
+    // упёрся в скалу или дерево: на обходе идёт к следующей точке, при поиске — бросает поиск
+    stuck=travel<dt*speed*.25?stuck+dt:0;
+    if(stuck>1.4){
+     stuck=0;
+     if(mode==='patrol')target=(target+1)%path.length;
+     else if(mode==='investigate'||mode==='search'){mode='patrol';shout('back','Ладно, на пост.','');}
+    }
    }
    lookPoint.set(g.x+sin(facing)*4,g.y+1.6,g.z+cos(facing)*4);
    guard.pose(time,travel,dt,{alert:mode==='chase'||mode==='search',look:seen>0?eye:lookPoint});

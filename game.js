@@ -11,6 +11,8 @@ import {createBubbles} from './bubbles.js';
 import {createPuzzles} from './worldPuzzles.js';
 import {createStations} from './stations.js';
 import {createGuardBrain} from './stealth.js';
+import {patrols} from './patrols.js';
+import {canClimb} from './relief.js';
 import {dialogues} from './dialogues.js';
 import {story,tasks} from './story.js';
 import {makeAudio} from './audio.js';
@@ -36,7 +38,7 @@ const searchSpots=searchSites.map(site=>({at:V(site.x,site.z),site}));
 let found=new Set(),waypoint=null;
 let world,player,mara,guard,state='cover',step=0,time=0,prev=0,quiet=false,dialogKey='',orbFlight=null,stun=0,guardTarget=0,lock=0,power=false;
 let toastUntil=0,coverTime=0,lastDraw=-Infinity,nextFoot=0,nextGull=4;
-let fx,bubbles,puzzles,stations,brain,seen=new Set(),jumpY=0,jumpV=0,jumpQueued=0,navHidden=false,guardSaw=false,maraNear=false,nextCall=0,nextTwinkle=0;
+let fx,bubbles,puzzles,stations,guards=[],seen=new Set(),jumpY=0,jumpV=0,jumpQueued=0,navHidden=false,guardSaw=false,maraNear=false,nextCall=0,nextTwinkle=0;
 // Реплика в окне разговора показывается по фразам: beats — части текста, typed — сколько букв уже видно.
 let beats=[],beat=0,typed=0,talking=false,tailShown=false,puzzleShown=false,storyActor=null;
 // Место, над которым говорят надписи, труба и линза: ближайшая точка задания рядом с героем.
@@ -48,7 +50,6 @@ let tilt=0,tiltTarget=0;
 const cameraViews=[['Приключение',14.6,18.5],['Близкий план',10.7,6.6],['С высоты',19.4,31]];
 const drags=new Map();
 let snapCamera=true;
-const path=[V(13.8,5.8),V(17.4,3.3),V(16.2,-2.6),V(10.4,-.9)];
 const follow=new T.Vector3(), target=new T.Vector3(), forward=new T.Vector3(), facing=V(0,-1), cameraPosition=new T.Vector3();
 const usedButtons=[$('sneak'),$('jump'),$('orb'),$('use')];
 const saveKey='lantern-island-chapter1-v1';
@@ -128,11 +129,11 @@ function resume(){
 }
 function restart(saved=null){
  found=new Set(searchSites.filter(site=>Array.isArray(saved?.found)&&saved.found.includes(site.id)).map(site=>site.id));
- player.resetGait();guard.resetGait();
+ player.resetGait();
  setAt(player,-8.2,20.1);player.root.rotation.y=Math.PI;facing.set(0,0,-1);
  setAt(mara,-6.4,15);mara.root.rotation.y=.18;
- setAt(guard,path[0].x,path[0].z);guard.root.rotation.y=-1;
- quiet=false;orbFlight=null;guardTarget=0;stun=0;lock=0;jumpY=jumpV=jumpQueued=0;guardSaw=maraNear=false;bubbles?.clear();brain?.reset();ending=saved?.ending??'';power=ending==='light';
+ for(const g of guards){g.actor.resetGait();setAt(g.actor,g.path[0].x,g.path[0].z);g.actor.root.rotation.y=-1;g.stun=0;g.brain.reset();}
+ quiet=false;orbFlight=null;guardTarget=0;stun=0;lock=0;jumpY=jumpV=jumpQueued=0;guardSaw=maraNear=false;bubbles?.clear();ending=saved?.ending??'';power=ending==='light';
  world.orb.visible=false;$('sneak').setAttribute('aria-pressed','false');$('toast').textContent='';
  if(saved?.step===2)setAt(player,-11.6,1.7);
  if(saved?.step===3)setAt(player,12.9,3.7);
@@ -236,7 +237,8 @@ const speakerNames={ivo:'Иво · по трубе',lens:'Голос линзы'
 function speakerFor(who){
  const p=player.root.position;
  if(who==='hero')return {actor:player};
- if(who==='guard'&&distance(guard.root.position,p)<9)return {actor:guard};
+ const watcher=nearestGuard(p);
+ if(who==='guard'&&watcher&&distance(watcher.actor.root.position,p)<9)return {actor:watcher.actor};
  if(who==='mara'&&distance(mara.root.position,p)<9)return {actor:mara};
  // говорящий далеко или это надпись: облачко над местом действия рядом с героем
  const near=[...searchSpots.map(item=>item.at),...spots.map(item=>item.at)].filter(at=>distance(at,p)<3.2)
@@ -359,10 +361,12 @@ function interact(){
 function pass(x,z){
  return coast(x,z)<.949&&!world.blocks.some(b=>Math.hypot(x-b.x,z-b.z)<b.r+.19);
 }
+// Шаг возможен, если там суша без препятствий и склон не слишком крут для подъёма (уступы-обрывы).
+function step2(x,z,nx,nz){return pass(nx,nz)&&canClimb(height,x,z,nx,nz);}
 function move(actor,dx,dz){
  const {x,z}=actor.root.position;
- const nx=pass(x+dx,z)?x+dx:x;
- const nz=pass(nx,z+dz)?z+dz:z;
+ const nx=step2(x,z,x+dx,z)?x+dx:x;
+ const nz=step2(nx,z,nx,z+dz)?z+dz:z;
  setAt(actor,nx,nz);
  return Math.hypot(nx-x,nz-z);
 }
@@ -385,7 +389,7 @@ function flight(dt){
  orbFlight.age+=dt;
  if(orbFlight.age>.64&&!orbFlight.back){
   // шар развернулся в воздухе и звякнул: сторож услышит и пойдёт проверить
-  orbFlight.back=true;brain.noise(o.x,o.z,9);fx.burst(o.x,o.y,o.z,0x9dffe0,8,1.4);
+  orbFlight.back=true;for(const g of guards)g.brain.noise(o.x,o.z,9);fx.burst(o.x,o.y,o.z,0x9dffe0,8,1.4);
  }
  if(orbFlight.back){
   target.set(p.x,p.y+1.04,p.z).sub(o);
@@ -401,30 +405,50 @@ function flight(dt){
   if(ring.hit)orbFlight.back=true;
  }
  fx.spark(o);
- if(stun<=0&&distance(o,guard.root.position)<.92){
-  stun=6;orbFlight.back=true;audio.fx('stun');fx.shake(.55);
-  const g=guard.root.position;fx.burst(g.x,g.y+1.4,g.z,0x9dffe0,34,3.4);
-  bubbles.say(guard,'Ох… звёздочки…',2.4);
+ for(const guard of guards){
+  if(guard.stun>0||distance(o,guard.actor.root.position)>=.92)continue;
+  guard.stun=6;orbFlight.back=true;audio.fx('stun');fx.shake(.55);
+  const g=guard.actor.root.position;fx.burst(g.x,g.y+1.4,g.z,0x9dffe0,34,3.4);
+  bubbles.say(guard.actor,'Ох… звёздочки…',2.4);break;
  }
 }
+function nearestGuard(p){
+ let best=null,d=Infinity;
+ for(const g of guards){const k=distance(g.actor.root.position,p);if(k<d){d=k;best=g;}}
+ return best;
+}
+const alarm={chase:4,search:3,investigate:3,suspicious:2,patrol:1,stunned:0};
+// Стражники: рядом с героем думают и ходят, далёкие «засыпают» (не тратят кадр).
 function patrol(dt,sneaking,running){
- if(stun>0){
-  stun-=dt;
-  if(stun>0&&Math.random()<dt*7){const g=guard.root.position,a=time*4;fx.spark({x:g.x+Math.cos(a)*.35,y:g.y+2.05,z:g.z+Math.sin(a)*.35},0xfff0a0);}
- }
  const p=player.root.position;
- const seen=brain.update(dt,time,p,{sneaking,running,stunned:stun>0,eye:player.eye});
- const status=$('stealth');
- const label=seen.hidden?'🌾 В укрытии':seen.mode==='chase'?'❗ Погоня! Беги или спрячься':seen.mode==='search'||seen.mode==='investigate'?'❓ Сторож ищет':seen.suspicion>.05?'👁 Сторож что-то заметил':'';
- status.textContent=label;status.hidden=!label||distance(guard.root.position,p)>16;
- status.dataset.mode=seen.hidden?'hidden':seen.mode;
- if(seen.caught&&lock<=0){
-  lock=1.2;
-  const x=p.x<14?8.7:19.8,z=p.x<14?4.7:3.4;
-  setAt(player,x,z);player.resetGait();follow.copy(player.root.position);
-  tell('Сторож поймал тебя. Прячься в траве, крадись или брось шар, чтобы отвлечь.');audio.fx('stun');fx.shake(.4);
-  bubbles.say(guard,'Попался! Прочь от станции!',2.2,'shout');
+ const cover=guards.some(g=>g.brain.bushAt(p));
+ let worst=null;
+ for(const guard of guards){
+  const g=guard.actor.root.position,far=distance(g,p);
+  if(far>30&&guard.brain.mode!=='chase'){guard.brain.sleep();guard.actor.root.visible=false;continue;}
+  guard.actor.root.visible=true;
+  // тень отбрасывают только стражники рядом с героем: так много постов не тормозит кадр
+  const shade=far<20;
+  if(guard.shade!==shade){guard.shade=shade;guard.actor.root.traverse(o=>{if(o.isMesh)o.castShadow=shade;});}
+  if(guard.stun>0){
+   guard.stun-=dt;
+   if(guard.stun>0&&Math.random()<dt*7){const a=time*4;fx.spark({x:g.x+Math.cos(a)*.35,y:g.y+2.05,z:g.z+Math.sin(a)*.35},0xfff0a0);}
+  }
+  const seen=guard.brain.update(dt,time,p,{sneaking,running,stunned:guard.stun>0,eye:player.eye,cover});
+  seen.far=far;seen.guard=guard;
+  if(far<16&&(!worst||(alarm[seen.mode]??1)+(seen.suspicion>.05?.5:0)>(alarm[worst.mode]??1)+(worst.suspicion>.05?.5:0)||seen.hidden&&!worst.hidden))worst=seen;
+  if(seen.caught&&lock<=0){
+   lock=1.2;
+   const [x,z]=guard.def.exits.reduce((a,b)=>Math.hypot(a[0]-p.x,a[1]-p.z)<Math.hypot(b[0]-p.x,b[1]-p.z)?a:b);
+   setAt(player,x,z);player.resetGait();follow.copy(player.root.position);
+   tell('Стражник поймал тебя. Прячься в траве, крадись или брось шар, чтобы отвлечь.');audio.fx('stun');fx.shake(.4);
+   bubbles.say(guard.actor,guard.def.caught,2.2,'shout');
+  }
  }
+ const status=$('stealth'),seen=worst;
+ const label=!seen?'':seen.hidden?'🌾 В укрытии':seen.mode==='chase'?'❗ Погоня! Беги или спрячься':seen.mode==='search'||seen.mode==='investigate'?'❓ Стражник ищет':seen.suspicion>.05?'👁 Стражник что-то заметил':'';
+ status.textContent=label;status.hidden=!label;
+ status.dataset.mode=seen?(seen.hidden?'hidden':seen.mode):'';
 }
 function update(dt){
  const x=Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'))+joy.x;
@@ -516,7 +540,7 @@ function animate(t){
   let remaining=dt;
   while(remaining>slice){update(slice);remaining-=slice;}
   if(remaining>0)update(remaining);
- }else{poseHeroes(dt);guard.pose(time,0,dt,{stunned:stun>0});}
+ }else{poseHeroes(dt);for(const g of guards)if(g.actor.root.visible)g.actor.pose(time,0,dt,{stunned:g.stun>0});}
  if(state==='dialog'&&talking&&typed<(beats[beat]?.[1]?.length??0)){typed+=dt*48;renderBeat();}
  fx.update(dt);
  camera(dt);
@@ -593,15 +617,22 @@ try{
   teleport:(x,z)=>{setAt(player,x,z);player.resetGait();},seen:{foundAll:()=>found.size===searchSites.length}});
  player=character(world.scene,[0x4b746b,0xe0ab5e,0xc59271,0x483730],1,'hero');
  mara=character(world.scene,[0x76556a,0xe5d3aa,0xbd8a6b,0xb5a98b],.95,'mara');
- guard=character(world.scene,[0x70504a,0xcea475,0x999381,0x383b36],1.08,'guard');
+ // Стражники на дорогах между заданиями: маршруты и укрытия в patrols.js.
+ guards=patrols.map(def=>{
+  const actor=character(world.scene,def.colors,1.08,'guard'),path=def.path.map(([x,z])=>V(x,z));
+  setAt(actor,path[0].x,path[0].z);
+  const brain=createGuardBrain(world.scene,{guard:actor,path,hideouts:def.hideouts,blocks:world.blocks,move,turn,fx,audio,say:(text,kind)=>bubbles.say(actor,text,2.2,kind)});
+  return {def,actor,path,brain,stun:0};
+ });
+ guard=guards[0].actor;
  setAt(player,-8.2,20.1);player.root.rotation.y=Math.PI;
- setAt(mara,-6.4,15);setAt(guard,13.8,5.8);
- brain=createGuardBrain(world.scene,{guard,path,blocks:world.blocks,move,turn,fx,audio,say:(text,kind)=>bubbles.say(guard,text,2.2,kind)});
+ setAt(mara,-6.4,15);
  // Для автотестов: ?debug открывает доступ к телепорту и действиям.
  if(new URLSearchParams(location.search).has('debug'))window.__game={
   go(x,z){setAt(player,x,z);follow.copy(player.root.position);snapCamera=true;},
   face(x,z){facing.set(x,0,z).normalize();player.root.rotation.y=Math.atan2(x,z);},
-  interact,cast,get step(){return step;},get state(){return state;},get dialog(){return dialogKey;},close:resume,puzzles:()=>puzzles,stations:()=>stations,pass:(x,z)=>pass(x,z),choose,get guard(){const g=guard.root.position;return {x:g.x,z:g.z,ry:guard.root.rotation.y,mode:brain.mode};}
+  interact,cast,get step(){return step;},get state(){return state;},get dialog(){return dialogKey;},close:resume,puzzles:()=>puzzles,stations:()=>stations,pass:(x,z)=>pass(x,z),choose,get guard(){const g=guard.root.position;return {x:g.x,z:g.z,ry:guard.root.rotation.y,mode:guards[0].brain.mode};},
+  get guards(){return guards.map(({def,actor,brain})=>({id:def.id,x:actor.root.position.x,z:actor.root.position.z,mode:brain.mode}));},canStep:(x,z,nx,nz)=>step2(x,z,nx,nz),height,get world(){return world;}
  };
  if(coarse){document.body.classList.add('touchscreen');for(const button of usedButtons)button.tabIndex=-1;}
  world.resize();addEventListener('resize',world.resize);
