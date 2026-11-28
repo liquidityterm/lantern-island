@@ -334,7 +334,7 @@ function camera(dt){
   cam.lookAt(targetX,follow.y+1.1,targetZ);snapCamera=false;
  }
  cam.getWorldDirection(forward);forward.y=0;forward.normalize();
- world.clearView(state==='cover'?null:player.root.position);
+ world.clearView(state==='cover'?null:player.root.position,dt);
  updateNavigation();
 }
 function animate(t){

@@ -140,6 +140,9 @@ function water(scene){
  vec2 q=p.xz;
  vec3 v=normalize(cameraPosition-p);
  float d=coastAt(q),depth=max(0.,p.y-seabed(q,d));
+ // Inland hollows sit below sea level; without this the sea and its foam rings show through the meadow.
+ float sea=smoothstep(.86,.93,d);
+ if(sea<=0.)discard;
  float ripple=1.-smoothstep(22.,66.,length(cameraPosition-p));
  float h=swell(q,d,time);
  vec2 dx=vec2(.17,0.),dz=vec2(0.,.17);
@@ -165,7 +168,7 @@ function water(scene){
  float shine=pow(max(dot(n,normalize(v+lightDir)),0.),110.);
  rgb=mix(rgb,vec3(.81,.87,.83),foam*.94)+shine*vec3(1.,.77,.46);
  float outside=step(87.,abs(q.x))+step(69.5,abs(q.y+24.));
- float opacity=clamp(outside+absorb+fres*mix(.17,.67,openSea)+foam*.89+shine*.3,0.,1.);
+ float opacity=clamp(outside+absorb+fres*mix(.17,.67,openSea)+foam*.89+shine*.3,0.,1.)*sea;
  float farWater=smoothstep(68.,150.,length(cameraPosition-p));
  gl_FragColor=vec4(mix(rgb,vec3(.24,.38,.44),farWater),mix(opacity,1.,farWater*openSea));
  #include <tonemapping_fragment>
@@ -349,10 +352,12 @@ function cliff(scene,x,z,rx,rz,top){
  if(stone.map)useSurface(cliffMaterial,stone.map,.075);
  const mesh=new T.Mesh(g,cliffMaterial);
  mesh.castShadow=mesh.receiveShadow=true;scene.add(mesh);
+ return mesh;
 }
 function dockDetail(scene){
+ const cliffs=[];
  for(const [x,z,rx,rz,h] of [[-16.6,23.9,3.8,3.9,2.4],[-19.6,21.2,3.2,4.2,3.3],[-15.3,28.1,2.4,2.8,1.1],[-20.1,26.8,2.5,2.7,1.5],[-.1,31,3.7,2.4,1.55],[3.9,29.6,4,2.9,2.4],[9.7,29,2.5,2.8,1.32]]){
-  cliff(scene,x,z,rx,rz,h);
+  cliffs.push(cliff(scene,x,z,rx,rz,h));
   for(let j=0;j<4;j++){
    const a=rnd()*6.28,s=.36+rnd()*.45;
    obj(scene,rock,stone,x+cos(a)*(rx+s*.25),-.12+s*.43,z+sin(a)*(rz+s*.32),s,s*.94,s*.88);
@@ -394,6 +399,7 @@ function dockDetail(scene){
  obj(craft,sail,cloth,0,0,0);
  line(craft,paper,0,3.36,-.18,1.1,.43,1.28,.016);
  line(craft,paper,0,3.36,-.18,-1.1,.43,1.28,.016);
+ return cliffs;
 }
 
 function grassClump(){
@@ -622,7 +628,9 @@ export function createWorld(canvasParent,touch){
   b(scene,paleWood,-8,.06,z,2.55,.15,.46);
   if(i%4===0)for(const x of [-9.23,-6.77]){b(scene,wood,x,-.27,z,.21,1.57,.21);b(scene,white,x,.54,z,.23,.14,.23);}
  }
- dockDetail(scene);boat(scene,-12,29,-.28);boat(scene,4.7,34,.78);
+ for(const object of [...dockDetail(scene),boat(scene,-12,29,-.28),boat(scene,4.7,34,.78)]){
+  occluders.push({object,bounds:new T.Box3().setFromObject(object)});
+ }
  const lampPanel=group(scene,14,height(14,1)-.02,1);
  b(lampPanel,iron,0,.91,-.22,1.55,1.48,.24);
  for(let row=0;row<4;row++)for(let col=0;col<4;col++){
@@ -678,19 +686,43 @@ export function createWorld(canvasParent,touch){
 
   }
  }
- const ray=new T.Ray(), toward=new T.Vector3(), hit=new T.Vector3();
- function clearView(player){
-  if(!player){
-   for(const {object} of occluders)object.visible=true;
-   return;
-  }
-  toward.copy(player);toward.y+=1.25;
-  const distance=ray.origin.copy(cam.position).distanceTo(toward);
-  ray.direction.copy(toward).sub(ray.origin).normalize();
-  for(const {object,bounds} of occluders){
+ const ray=new T.Ray(), toward=new T.Vector3(), hit=new T.Vector3(), side=new T.Vector3();
+ // Each occluder gets its own copies of its materials, so one house can fade without fading the rest.
+ // The copies stay transparent (still writing depth) so a fade never forces a shader recompile.
+ for(const occluder of occluders){
+  occluder.fade=1;occluder.materials=[];
+  if(!context)continue;
+  const copies=new Map();
+  occluder.object.traverse(mesh=>{
+   if(!mesh.isMesh)return;
+   if(!copies.has(mesh.material)){
+    const copy=mesh.material.clone();copy.transparent=true;
+    copies.set(mesh.material,copy);occluder.materials.push(copy);
+   }
+   mesh.material=copies.get(mesh.material);
+  });
+ }
+ // Points on the hero the camera should always see: head, chest, feet and both shoulders.
+ const probes=[[0,1.7],[0,1.05],[0,.25],[-.7,1.05],[.7,1.05]];
+ function blocking(bounds,player){
+  if(bounds.containsPoint(cam.position))return true;
+  side.set(cam.position.z-player.z,0,player.x-cam.position.x).normalize();
+  for(const [across,up] of probes){
+   toward.copy(player).addScaledVector(side,across);toward.y+=up;
+   const distance=ray.origin.copy(cam.position).distanceTo(toward);
+   ray.direction.copy(toward).sub(ray.origin).normalize();
    const hitPoint=ray.intersectBox(bounds,hit);
-   object.visible=!(bounds.containsPoint(ray.origin)||
-    (hitPoint&&hitPoint.distanceTo(ray.origin)<distance-.35));
+   if(hitPoint&&hitPoint.distanceTo(ray.origin)<distance-.35)return true;
+  }
+  return false;
+ }
+ function clearView(player,dt=1/60){
+  for(const occluder of occluders){
+   const target=player&&blocking(occluder.bounds,player)?.2:1;
+   occluder.fade=player?occluder.fade+(target-occluder.fade)*Math.min(1,dt*9):1;
+   if(!context){occluder.object.visible=occluder.fade>.6;continue;}
+   occluder.object.visible=occluder.fade>.02;
+   for(const material of occluder.materials)material.opacity=occluder.fade;
   }
  }
  return {scene,cam,renderer,blocks,orb,occluders,clearView,accelerated:Boolean(context),resize(){
